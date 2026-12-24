@@ -1,0 +1,14 @@
+**
+!package*.json
+!server.js
+!operations.js
+!reports.js
+!services.js
+!notifications.js
+!backup.js
+!public/
+!public/**
+!dist/
+!dist/README.md
+!dist/BRDES.apk
+!Dockerfile

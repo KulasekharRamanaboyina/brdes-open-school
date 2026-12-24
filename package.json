@@ -1,0 +1,30 @@
+{
+  "name": "brdes",
+  "version": "1.4.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "pretest": "node -e \"require('node:fs').mkdirSync('private',{recursive:true,mode:448})\"",
+    "test": "node production.test.js && node backup.test.js && node notifications.test.js && node test.js && node management.test.js",
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "csv-parse": "^7.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "jpeg-js": "^0.4.4",
+    "lucide": "^1.96.0",
+    "nodemailer": "^11.1.0",
+    "pdfkit": "^0.21.0",
+    "unzipper": "0.12.5"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "overrides": {
+    "unzipper": "0.12.5",
+    "uuid": "11.1.1"
+  }
+}

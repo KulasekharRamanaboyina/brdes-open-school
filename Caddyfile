@@ -1,0 +1,8 @@
+{$SCHOOL_DOMAIN} {
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Frame-Options "DENY"
+    -Server
+  }
+  reverse_proxy portal:3000
+}

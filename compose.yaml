@@ -1,0 +1,41 @@
+services:
+  portal:
+    build: .
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    environment:
+      PUBLIC_URL: https://${SCHOOL_DOMAIN:?Set SCHOOL_DOMAIN}
+      ADMIN_PHONE: ${ADMIN_PHONE:?Set ADMIN_PHONE}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      NOTIFICATIONS_LIVE: ${NOTIFICATIONS_LIVE:-no}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_SMS_FROM: ${TWILIO_SMS_FROM:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      TWILIO_CONTENT_SID: ${TWILIO_CONTENT_SID:-}
+    volumes:
+      - school:/app/private
+      - snapshots:/app/backups
+      - recovery:/app/recovery
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [portal]
+    environment:
+      SCHOOL_DOMAIN: ${SCHOOL_DOMAIN:?Set SCHOOL_DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+volumes:
+  school:
+  snapshots:
+  recovery:
+  certificates:
+  config:

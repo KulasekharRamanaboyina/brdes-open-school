@@ -1,0 +1,1 @@
+Build the Android client with build.ps1 or place a trusted signed BRDES.apk here before building the container to enable the APK download. The portal works without the APK. Generated packages are excluded from Git.
