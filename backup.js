@@ -117,6 +117,7 @@ async function restore(
   file,
   dest,
   keyFile = env.BACKUP_KEY_FILE || "private/backup.key",
+  migrateQueue = false,
 ) {
   const secret = key(keyFile, false);
   const end = fs.statSync(file).size - 16;
@@ -154,7 +155,10 @@ async function restore(
     try {
       validate(db);
       db.exec(
-        "PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM resets; UPDATE deliveries SET status='Skipped' WHERE status IN ('Queued','Sending');",
+        "PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM resets; " +
+          (migrateQueue
+            ? ""
+            : "UPDATE deliveries SET status='Skipped' WHERE status IN ('Queued','Sending');"),
       );
       for (const table of ["documents", "issued"]) {
         for (const row of db

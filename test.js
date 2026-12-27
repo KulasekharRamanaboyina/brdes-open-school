@@ -70,6 +70,28 @@ async function run() {
   await click('[data-act="dataset"]');
   await width();
   assert.equal(await p.innerText(".metric strong"), "36");
+  assert.equal(await p.innerText(".hero p"), "All dates");
+  const firstDay = await p.evaluate(
+    () => state.students.map((x) => x.admitted).sort()[0],
+  );
+  await fill("toDate", firstDay);
+  await click('[data-act="applyPeriod"]');
+  assert.equal(await p.innerText(".metric strong"), "1");
+  await fill("fromDate", firstDay);
+  await click('[data-act="applyPeriod"]');
+  assert.equal(await p.innerText(".metric strong"), "1");
+  await click('.metric[data-id="Students"]');
+  assert.equal(await p.locator("#list .detail").count(), 1);
+  await click('.tabs [data-id="Dashboard"]');
+  await fill("fromDate", "2099-01-01");
+  await click('[data-act="applyPeriod"]');
+  assert.match(await p.innerText("#toast"), /To date/);
+  await fill("toDate", "");
+  await click('[data-act="applyPeriod"]');
+  assert.equal(await p.innerText(".metric strong"), "0");
+  await click('[data-act="resetPeriod"]');
+  assert.equal(await p.innerText(".metric strong"), "36");
+  await width();
   await checkHover(p, ".detail");
   await checkHover(p, ".metric");
   await p.selectOption("#universityFilter", "Valley Open University");
@@ -103,7 +125,10 @@ async function run() {
   await click('.tabs [data-id="Dashboard"]');
   await click(".course-bar");
   assert.equal(await p.locator(".detail").count(), 12);
+  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 0);
+  await click('.tabs [data-id="Dashboard"]');
   await click('[data-act="dataset"]');
+  await p.waitForSelector(".source:not(.sample)");
   assert.equal(await p.innerText(".metric strong"), "0");
   await p.hover('.tabs [data-id="Students"]');
   assert.equal(
@@ -116,6 +141,15 @@ async function run() {
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Enter");
   await p.waitForSelector('.tabs [data-id="Students"][aria-current="page"]');
+  for (const tab of ["Students", "Fees", "Exams", "Dates", "Results"]) {
+    await click('.tabs [data-id="' + tab + '"]');
+    assert.equal(
+      await p.locator(".source,.institutions,.toolstrip").count(),
+      0,
+    );
+  }
+  await click('.tabs [data-id="Dashboard"]');
+  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 3);
   await click('[data-act="institution"]');
   await fill("university", "Test University");
   await fill("college", "First College");
@@ -126,6 +160,7 @@ async function run() {
   await fill("college", "First College");
   await click("dialog .primary");
   await p.waitForSelector("dialog", { state: "hidden" });
+  await click('.tabs [data-id="Students"]');
   await click('[data-act="add"]');
   assert.equal(await p.innerText("#placementUniversity"), "Another University");
   await p.selectOption("#placementCollege", "");
@@ -171,7 +206,9 @@ async function run() {
   await checkHover(p, ".metric");
   await click('[data-scope="Certified"]');
   assert.equal(await p.locator(".detail").count(), 8);
+  await click('.tabs [data-id="Dashboard"]');
   await click('[data-act="dataset"]');
+  await p.waitForSelector(".source:not(.sample)");
   await click('.metric[data-scope="Outstanding"]');
   await click(".chip");
   await width();

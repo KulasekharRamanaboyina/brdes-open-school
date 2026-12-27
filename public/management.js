@@ -177,21 +177,24 @@ function feeTools() {
     "</div>"
   );
 }
-function ledger() {
-  const transactions = (state.payments || []).filter(
-    (x) => !admin || (!universityFilter && !collegeFilter) || person(x.student),
-  );
+function ledger(period = false) {
+  const transactions = period
+    ? dashboardPayments()
+    : (state.payments || []).filter(
+        (x) =>
+          !admin || (!universityFilter && !collegeFilter) || person(x.student),
+      );
   popup(
-    "Transactions",
+    period ? "Transactions · " + periodLabel() : "Transactions",
     transactions
       .map(
         (x) =>
           '<div class="history-item"><div class="line"><strong>' +
-          esc(x.studentName) +
+          esc(x.studentName || person(x.student)?.name) +
           "</strong><b>" +
           money(x.amount) +
           "</b></div><p>" +
-          esc(x.title) +
+          esc(x.title || "Payment") +
           " · " +
           esc(x.method) +
           " · " +
@@ -207,7 +210,9 @@ function receiptLink(p) {
   return p.id && p.paidOn && p.amount > 0
     ? '<a class="file-link" download href="/files/receipt/' +
         p.id +
-        '">PDF receipt #' +
+        '">' +
+        icon("download") +
+        "Download receipt · PDF #" +
         p.id +
         "</a>"
     : "";
@@ -261,17 +266,14 @@ function examHistory(x) {
       : "")
   );
 }
-function metrics() {
-  const tx = (state.payments || []).filter(
-    (x) => (!universityFilter && !collegeFilter) || person(x.student),
-  );
+function metrics(students, tx, exams) {
   const trends = new Map();
   function group(d) {
     const m = d?.slice(0, 7) || "Undated";
     if (!trends.has(m)) trends.set(m, { m, count: 0, total: 0 });
     return trends.get(m);
   }
-  for (const x of state.students) group(x.admitted).count++;
+  for (const x of students) group(x.admitted).count++;
   for (const x of tx) group(x.paidOn).total += x.amount;
   const data = [...trends.values()].sort((a, b) => b.m.localeCompare(a.m));
   const max = Math.max(1, ...data.map((x) => x.total));
@@ -301,7 +303,6 @@ function metrics() {
       (!collegeFilter || c.id === +collegeFilter) &&
       (!universityFilter || c.university === universityFilter),
   );
-  const exams = rows("Results");
   return (
     '<article class="analysis"><h3>Admissions & collections</h3><p>By month · Undated includes opening balances</p><div class="scroll-data">' +
     (lines || empty) +
@@ -339,7 +340,11 @@ function showReports() {
   const params =
     (collegeFilter || "0") +
     "?university=" +
-    encodeURIComponent(universityFilter);
+    encodeURIComponent(universityFilter) +
+    "&from=" +
+    rangeFrom +
+    "&to=" +
+    rangeTo;
   popup(
     "Download reports",
     "<p>Includes monthly trends, college performance, students, transactions and exams. University and college filters apply.</p><p>" +
@@ -349,11 +354,17 @@ function showReports() {
         catalogue.colleges.find((c) => c.id === +collegeFilter)?.college ||
           "All colleges",
       ) +
+      "</p><p>" +
+      periodLabel() +
       '</p><a class="file-link" download href="/files/xlsx/' +
       params +
-      '">Excel workbook</a><a class="file-link" download href="/files/pdf/' +
+      '">' +
+      icon("file-spreadsheet") +
+      'Download Excel workbook</a><a class="file-link" download href="/files/pdf/' +
       params +
-      '">PDF report</a>',
+      '">' +
+      icon("file-down") +
+      "Download PDF report</a>",
   );
 }
 function reviews() {
@@ -487,6 +498,7 @@ async function managementAction(act, id) {
       break;
     }
     case "performance": {
+      dateDrill = !!(rangeFrom || rangeTo);
       collegeFilter = id;
       universityFilter = catalogue.colleges.find(
         (c) => c.id === +id,

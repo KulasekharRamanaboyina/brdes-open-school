@@ -9,6 +9,7 @@ function install({
   today,
   env = process.env,
   send = fetch,
+  persist,
 }) {
   db.exec(`
 CREATE TABLE IF NOT EXISTS preferences(student INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,phone TEXT,sms INTEGER,whatsapp INTEGER);
@@ -192,7 +193,8 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
     busy = true;
     try {
       for (const job of all(
-        "SELECT * FROM deliveries WHERE status='Queued' ORDER BY notice LIMIT 50",
+        "SELECT * FROM deliveries WHERE status='Queued' ORDER BY notice LIMIT " +
+          (persist ? 1 : 50),
       )) {
         const { channel, notice } = job;
         const status = (v) =>
@@ -249,6 +251,7 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
               Body: "BRDES: " + n.title + " - " + n.body,
             };
         status("Sending");
+        if (persist) await persist();
         try {
           const result = await send(
             "https://api.twilio.com/2010-04-01/Accounts/" +
@@ -277,11 +280,23 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
       busy = false;
     }
   }
-  function tick() {
+  function tick(dispatchOnly = false) {
     const hour = new Date(Date.now() + 330 * 60000).getUTCHours();
-    if (hour >= 7) reminders();
+    if (!dispatchOnly && hour >= 7) reminders();
     if (hour >= 7 && hour < 20)
-      deliver().catch(() => console.error("Notification dispatch failed"));
+      return deliver()
+        .then(
+          () =>
+            !!(
+              persist &&
+              enabled &&
+              one("SELECT 1 FROM deliveries WHERE status='Queued' LIMIT 1")
+            ),
+        )
+        .catch((e) => {
+          if (persist) throw e;
+          console.error("Notification dispatch failed");
+        });
   }
   function stream(key, r) {
     let last = 0;

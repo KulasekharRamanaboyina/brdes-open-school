@@ -5,12 +5,13 @@
   "main": "server.js",
   "scripts": {
     "pretest": "node -e \"require('node:fs').mkdirSync('private',{recursive:true,mode:448})\"",
-    "test": "node production.test.js && node backup.test.js && node notifications.test.js && node test.js && node management.test.js",
+    "test": "node production.test.js && node backup.test.js && node notifications.test.js && node test.js && node management.test.js && node cloud.test.js",
     "start": "node --env-file-if-exists=.env server.js"
   },
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
+    "@expo-google-fonts/noto-sans-telugu": "^0.4.2",
     "csv-parse": "^7.0.3",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
@@ -18,9 +19,11 @@
     "lucide": "^1.96.0",
     "nodemailer": "^11.1.0",
     "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
     "unzipper": "0.12.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "playwright-core": "^1.66.1"
   },
   "overrides": {

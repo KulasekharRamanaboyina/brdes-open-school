@@ -129,6 +129,8 @@ function input(
   );
 }
 function login(mode = "login") {
+  rangeFrom = rangeTo = "";
+  dateDrill = false;
   catalogue = null;
   const forgot = mode === "forgot",
     setup = mode === "reset";
@@ -249,22 +251,29 @@ function render() {
  <div class="bottom">${btn("password", "Change password", "key-round")}${btn("logout", "Sign out", "log-out")}</div></nav>
  <section class="work"><header><span class="mobile-brand">${logo}</span><h2>${labels[page] || page}</h2>${admin ? "" : bell()}<button type="button" data-act="account" aria-label="My account">${avatar(me)}<span>${admin ? "Admin" : esc(me.name.split(" ")[0])}</span></button></header>
  ${alerts.length ? `<div class="alert">${btn("notices", "View notifications", "megaphone", "", "tiny")}<div><span style="animation-duration:${Math.max(14, alerts.join("").length / 10)}s;animation-play-state:${paused ? "paused" : "running"}">${esc(alerts.join("　　 •　　 "))}</span></div>${btn("pause", paused ? "Play" : "Pause", paused ? "play" : "pause", "", "tiny")}</div>` : ""}
-  ${admin && (page === "Dashboard" || state.sample) ? `<section class="source ${state.sample ? "sample" : ""}"><strong>${state.sample ? "Sample data · Read only" : "Live admissions"}</strong>${btn("dataset", state.sample ? "Back to live" : "Sample data", state.sample ? "undo-2" : "chart-pie")}</section>` : ""}
- ${admin ? admissionsBar() + toolbar() : page === "Dashboard" ? serviceLinks() : ""}<div class="content"></div></section>`;
+  ${admin && page === "Dashboard" ? `<section class="source ${state.sample ? "sample" : ""}"><strong>${state.sample ? "Sample data · Read only" : "Live admissions"}</strong>${btn("dataset", state.sample ? "Back to live" : "Sample data", state.sample ? "undo-2" : "chart-pie")}</section>` : ""}
+ ${page === "Dashboard" ? (admin ? admissionsBar() + toolbar() : serviceLinks()) : ""}<div class="content"></div></section>`;
   content();
   setupDock();
 }
 function content() {
+  const dashboard = admin && page === "Dashboard";
+  const transactions = dashboard ? dashboardPayments() : [];
   const me = state.me,
-    students = state.students,
-    fees = rows("Fees"),
-    exams = rows("Exams"),
+    students = dashboard
+      ? state.students.filter((x) => inPeriod(x.admitted))
+      : state.students,
+    fees = rows("Fees").filter((x) => !dashboard || inPeriod(x.date)),
+    exams = rows("Exams").filter((x) => !dashboard || inPeriod(x.date)),
     passed = exams.filter((x) => x.result === "Passed").length;
   const stats = admin
     ? [
         [students.length, "Students"],
-        [money(fees.reduce((s, x) => s + x.paid, 0)), "Fees collected"],
-        [money(students.reduce((s, x) => s + x.balance, 0)), "Outstanding"],
+        [
+          money(transactions.reduce((s, x) => s + x.amount, 0)),
+          "Fees collected",
+        ],
+        [money(fees.reduce((s, x) => s + x.total - x.paid, 0)), "Outstanding"],
         [students.filter((x) => x.expired).length, "Expired accounts"],
       ]
     : [
@@ -306,17 +315,29 @@ function content() {
   $(".content").innerHTML =
     page === "Dashboard"
       ? `
- <div class="hero"><div><h2>${admin ? "Admissions overview" : "Welcome, " + esc(me.name.split(" ")[0]) + "!"}</h2><p>${admin ? "Admissions coordinator" : esc(me.course) + " · Student #" + me.id} &nbsp; / &nbsp; ${date(today())}</p></div><img src="/campus.svg" alt=""></div>
+ <div class="hero"><div><h2>${admin ? "Admissions overview" : "Welcome, " + esc(me.name.split(" ")[0]) + "!"}</h2><p>${admin ? periodLabel() : esc(me.course) + " · Student #" + me.id + " / " + date(today())}</p></div><img src="/campus.svg" alt=""></div>
+ ${admin ? periodControls() : ""}
  ${!admin ? `${completion(me, true)}<article class="placement"><b>${esc(me.university || "University pending")}</b><p>${esc(me.college || "College pending")}</p></article>` : ""}<div class="stats">${stats.map(([v, l], i) => `<button class="metric" data-act="nav" data-id="${targets[i][0]}" data-scope="${targets[i][1] || ""}">${icon((admin ? ["users", "wallet", "clock", "user-round-check"] : ["wallet", "calendar-days", "graduation-cap", "award"])[i])}<strong>${v}</strong>${l}${icon("arrow-up-right")}</button>`).join("")}</div>
  <div class="grid">${
    admin
-     ? metrics() + analytics(students, fees, exams)
+     ? metrics(
+         students,
+         transactions,
+         exams.filter((x) => x.result !== "Pending"),
+       ) + analytics(students, fees, exams)
      : panel(
          "Fees",
          fees.filter((x) => x.total > x.paid),
        )
  }
- ${panel("Exams", future("Exams"))}${panel("Dates", future("Dates"))}${panel(admin ? "Students" : "Results", admin ? students : rows("Results").reverse())}</div>`
+ ${panel("Exams", admin ? exams.slice().reverse() : future("Exams"))}${panel(
+   "Dates",
+   admin
+     ? rows("Dates")
+         .filter((x) => inPeriod(x.date))
+         .reverse()
+     : future("Dates"),
+ )}${panel(admin ? "Students" : "Results", admin ? students : rows("Results").reverse())}</div>`
       : page === "Profile"
         ? completion(me) +
           "<article><h3>Application & admission</h3>" +
@@ -326,6 +347,20 @@ function content() {
           documentsPanel(me) +
           profile(me)
         : `<div class="line"><input type="search" placeholder="Search records" value="${esc(filter)}">${admin && !state.sample && page !== "Results" ? btn("add", "Add " + singular[page], "plus", "", "primary") : ""}</div>${scope ? btn("clear", esc(scope) + " · Clear filter", "x", "", "chip") : ""}<article id="list"></article>`;
+  if (admin && page !== "Dashboard") {
+    const context = [
+      dateDrill && periodLabel(),
+      state.sample && "Sample · Read only",
+      universityFilter,
+      collegeFilter &&
+        catalogue.colleges.find((c) => c.id === +collegeFilter)?.college,
+    ].filter(Boolean);
+    if (context.length)
+      $(".content").insertAdjacentHTML(
+        "afterbegin",
+        btn("nav", esc(context.join(" · ")), "arrow-left", "Dashboard", "chip"),
+      );
+  }
   if ($("#list")) list();
   if (page === "Results" && !admin)
     $("#list").insertAdjacentHTML(
@@ -392,6 +427,17 @@ function list() {
   const data = page === "Students" ? state.students : rows(page);
   $("#list").innerHTML =
     data
+      .filter(
+        (x) =>
+          !dateDrill ||
+          inPeriod(
+            page === "Students"
+              ? scope === "Certified"
+                ? x.certificate
+                : x.admitted
+              : x.date,
+          ),
+      )
       .filter(matchesScope)
       .filter((x) =>
         [
@@ -636,6 +682,15 @@ document.onclick = async (e) => {
   if (!el) return;
   const { act, id } = el.dataset;
   try {
+    if (act === "applyPeriod" || act === "resetPeriod")
+      return applyPeriod(act === "resetPeriod");
+    if (
+      admin &&
+      page === "Dashboard" &&
+      el.classList.contains("metric") &&
+      el.dataset.scope === "Collected"
+    )
+      return ledger(true);
     if (act === "choosePhoto" || act === "removePhoto") {
       handlePhotoButton(act);
       return;
@@ -732,6 +787,8 @@ document.onclick = async (e) => {
     }
     if (act === "close") pendingImport = null;
     if (act === "dataset" && admin) {
+      rangeFrom = rangeTo = "";
+      dateDrill = false;
       const next = state.sample ? await api("data") : sampleSchool(state.me);
       useData(next, true);
       page = "Dashboard";
@@ -852,6 +909,12 @@ document.onclick = async (e) => {
     }
     if (act === "login" || act === "forgot") login(act);
     if (act === "nav") {
+      dateDrill = !!(
+        admin &&
+        page === "Dashboard" &&
+        (rangeFrom || rangeTo) &&
+        el.closest(".content")
+      );
       page = id;
       scope = el.dataset.scope || "";
       filter = "";
@@ -860,6 +923,7 @@ document.onclick = async (e) => {
       scrollTo(0, 0);
     }
     if (act === "quick") {
+      dateDrill = false;
       page = id;
       scope = "";
       filter = "";

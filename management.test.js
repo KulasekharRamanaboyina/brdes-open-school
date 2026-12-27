@@ -169,10 +169,21 @@ async function test() {
   await exported.xlsx.load(
     await (await p.request.get(base + "/files/xlsx/1")).body(),
   );
-  assert.equal(exported.getWorksheet("Students").rowCount, 3);
-  assert.equal(exported.getWorksheet("Transactions").rowCount, 3);
+  for (const sheet of exported.worksheets) {
+    assert.equal(sheet.getImages().length, 1);
+    assert.match(sheet.getCell("B1").value, /BRDES Open School/);
+  }
+  assert.equal(exported.getWorksheet("Students").rowCount, 6);
+  assert.equal(exported.getWorksheet("Transactions").rowCount, 6);
+  assert.match((await pdf.body()).toString("latin1"), /\/Subtype \/Image/);
+  const filtered = new Excel.Workbook();
+  await filtered.xlsx.load(
+    await (await p.request.get(base + "/files/xlsx/1?from=2099-01-01")).body(),
+  );
+  assert.equal(filtered.getWorksheet("Transactions").rowCount, 4);
   const report = await (await p.request.get(base + "/files/pdf/0")).body();
   assert.equal(report.subarray(0, 4).toString(), "%PDF");
+  assert.match(report.toString("latin1"), /\/Subtype \/Image/);
   const upload = {
     kind: "certificate",
     file: fs.readFileSync("public/logo.png").toString("base64"),

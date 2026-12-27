@@ -116,6 +116,52 @@ function sampleSchool(me) {
     }));
   return { me, students, records, colleges, payments, sample: true };
 }
+let rangeFrom = "",
+  rangeTo = "",
+  dateDrill = false;
+function inPeriod(day) {
+  return (
+    (!rangeFrom && !rangeTo) ||
+    (!!day && (!rangeFrom || day >= rangeFrom) && (!rangeTo || day <= rangeTo))
+  );
+}
+function periodLabel() {
+  if (rangeFrom && rangeTo) return date(rangeFrom) + " – " + date(rangeTo);
+  if (rangeFrom) return "From " + date(rangeFrom);
+  if (rangeTo) return "Through " + date(rangeTo);
+  return "All dates";
+}
+function periodControls() {
+  return (
+    '<section class="period" aria-label="Dashboard dates">' +
+    input("fromDate", "From date", "date", rangeFrom, true) +
+    input("toDate", "To date", "date", rangeTo, true) +
+    btn("applyPeriod", "Apply", "check", "", "primary") +
+    btn("resetPeriod", "All dates", "rotate-ccw", "", "link") +
+    "</section>"
+  );
+}
+function applyPeriod(clear) {
+  const from = $('.period [name="fromDate"]'),
+    to = $('.period [name="toDate"]');
+  if (!clear) {
+    if (!from.reportValidity() || !to.reportValidity()) return;
+    if (from.value && to.value && from.value > to.value) {
+      to.focus();
+      return toast("To date must be on or after From date.");
+    }
+  }
+  rangeFrom = clear ? "" : from.value;
+  rangeTo = clear ? "" : to.value;
+  content();
+}
+function dashboardPayments() {
+  return (state.payments || []).filter(
+    (x) =>
+      inPeriod(x.paidOn) &&
+      ((!universityFilter && !collegeFilter) || person(x.student)),
+  );
+}
 function analytics(students, fees, exams) {
   const sum = (fn) => fees.reduce((n, x) => n + fn(x), 0);
   const billed = sum((x) => x.total),
@@ -132,7 +178,9 @@ function analytics(students, fees, exams) {
   const courses = new Map();
   for (const x of students)
     courses.set(x.course, (courses.get(x.course) || 0) + 1);
-  const issued = students.filter((x) => x.certificate).length;
+  const issued = state.students.filter(
+    (x) => x.certificate && inPeriod(x.certificate),
+  ).length;
   function byInstitution(key, title) {
     const groups = new Map();
     for (const x of students) {
@@ -154,7 +202,7 @@ function analytics(students, fees, exams) {
       "</article>"
     );
   }
-  return `<article class="analysis"><h3>Fee collection</h3><p>${money(billed)} billed across ${fees.length} fee records</p>
+  return `<article class="analysis"><h3>Fee collection</h3><p>${money(billed)} billed across ${fees.length} fee records${rangeFrom || rangeTo ? " · Current balances by due date" : ""}</p>
  <div class="chart">${ring(paid, billed, "collected")}<div>
  ${drill("Fees", "Collected", "Paid", money(paid))}
  ${drill("Fees", "Outstanding", "Balance", money(billed - paid))}
@@ -180,7 +228,7 @@ function analytics(students, fees, exams) {
  ${drill("Students", "Active", "Active accounts", students.filter((x) => lifeOf(x) === "Active").length)}
  ${drill("Students", "Dues", "Students with dues", students.filter((x) => x.balance > 0).length)}
  ${drill("Students", "Certified", "Certificates received", issued)}
- ${drill("Students", "Awaiting certificate", "Passed all exams, awaiting certificate", students.filter((x) => awaitingCertificate(x, exams)).length)}
+ ${drill("Students", "Awaiting certificate", "Passed all exams, awaiting certificate", students.filter((x) => awaitingCertificate(x, rows("Exams"))).length)}
  </article>`;
 }
 function awaitingCertificate(student, exams) {

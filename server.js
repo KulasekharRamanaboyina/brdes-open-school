@@ -1,3 +1,4 @@
+async function launch(cloud = null) {
 const express = require("express"),
   crypto = require("node:crypto"),
   fs = require("fs"),
@@ -108,7 +109,12 @@ if (env.NODE_ENV === "production") {
     throw Error("Set PUBLIC_URL to the HTTPS site origin");
   app.set("trust proxy", 1);
 }
-const transport = env.SMTP_URL && mail.createTransport(env.SMTP_URL);
+const transport = env.RESEND_API_KEY && env.MAIL_FROM ? {
+  async sendMail(message){
+    const result=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify(message),signal:AbortSignal.timeout(10000)});
+    if(!result.ok)throw Error("Mail rejected");
+  }
+} : env.SMTP_URL && mail.createTransport(env.SMTP_URL);
 async function invite(u) {
   const t = token(),
     link = origin + "/#reset=" + t;
@@ -118,6 +124,7 @@ async function invite(u) {
     u.id,
     Date.now() + 86400000,
   );
+  if(cloud) await cloud.commit();
   if (transport && u.email)
     try {
       await transport.sendMail({
@@ -136,6 +143,9 @@ async function invite(u) {
     }
   return { link };
 }
+let maintenanceTimer;
+const managed=cloud?cloud.route:fn=>fn;
+if(cloud)app.get("/healthz",(q,r)=>r.sendStatus(cloud.healthy()?200:503));
 app.use((q, r, next) => {
   r.set("Cache-Control", "no-store")
     .set("Referrer-Policy", "no-referrer")
@@ -162,19 +172,22 @@ const notices = require("./notifications")({
   ops,
   check,
   today,
+  persist:cloud?.commit,
 });
+if(!cloud){
 notices.tick();
 setInterval(() => notices.tick(), 60000).unref();
-app.get("/alerts/stream", (q, r) =>
+}
+app.get("/alerts/stream", managed((q, r) =>
   notices.stream(
     digest(q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || ""),
     r,
-  ),
+  )),
 );
 app.get("/icons.js", (q, r) =>
   r.sendFile(__dirname + "/node_modules/lucide/dist/umd/lucide.min.js"),
 );
-app.get("/files/:type/:id", async (q, r) => {
+app.get("/files/:type/:id", managed(async (q,r)=>{
   const key = digest(
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
@@ -194,8 +207,8 @@ app.get("/files/:type/:id", async (q, r) => {
     if (!d) return r.sendStatus(404);
     return r.attachment(d.kind + "-" + d.id + ".pdf").send(openDocument(d));
   }
-  return require("./reports").download({ q, r, user, one, all, check, ops });
-});
+  return require("./reports").download({ q, r, user, one, all, check, ops, persist:cloud?.commit });
+}));
 app.get("/school.apk", (q, r) => r.download("dist/BRDES.apk"));
 app.use(
   ["/api/issue", "/api/document", "/api/previewImport", "/api/register"],
@@ -231,7 +244,7 @@ function storePhoto(uid, image) {
       image,
     );
 }
-app.get("/photo/:id", (q, r) => {
+app.get("/photo/:id", managed(async (q,r)=>{
   const key = digest(
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
@@ -243,12 +256,12 @@ app.get("/photo/:id", (q, r) => {
   );
   if (!photo) return r.sendStatus(404);
   r.type("image/jpeg").send(Buffer.from(photo.image));
-});
+}));
 const docKey =
   env.DB === ":memory:" ? crypto.randomBytes(32) : loadDocumentKey();
-const backups =
+const backups = cloud ? cloud.backups :
   env.DB === ":memory:" ? null : require("./backup").schedule(db, docKey);
-backups?.start();
+if(!cloud)backups?.start();
 function loadDocumentKey() {
   const file = env.DOCUMENT_KEY_FILE || "private/documents.key";
   if (
@@ -286,7 +299,7 @@ function sealDocument(bytes, user, kind) {
     cipher.getAuthTag(),
   ]);
 }
-app.get("/document/:id", (q, r) => {
+app.get("/document/:id", managed(async (q,r)=>{
   const key = digest(
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
@@ -303,13 +316,14 @@ app.get("/document/:id", (q, r) => {
     "Document accessed",
     "Document #" + d.id + " · Student #" + d.student,
   );
+  if(cloud) await cloud.commit();
   r.set(
     "Content-Security-Policy",
     "sandbox; default-src 'none'; frame-ancestors 'none'",
   );
   if (d.mime === "application/pdf") r.attachment(d.kind + "-" + d.id + ".pdf");
   r.type(d.mime).send(bytes);
-});
+}));
 function openDocument(d, key = docKey) {
   const data = Buffer.from(d.body),
     dec = crypto.createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
@@ -394,12 +408,12 @@ function saveDocument(user, b, id) {
 const attempts = new Map();
 setInterval(() => {
   attempts.clear();
-  run("DELETE FROM sessions WHERE until<?", Date.now());
+  if(!cloud)run("DELETE FROM sessions WHERE until<?", Date.now());
 }, 600000).unref();
 function check(ok, msg = "Check all fields") {
   if (!ok) throw Object.assign(Error(msg), { safe: true });
 }
-app.post("/api/:action", async (q, r) => {
+app.post("/api/:action", managed(async (q,r)=>{
   check(q.is("application/json"));
   const a = q.params.action,
     b = q.body,
@@ -425,7 +439,7 @@ app.post("/api/:action", async (q, r) => {
         ? null
         : one("SELECT * FROM users WHERE phone=?", mobile(b.phone));
     if (a === "forgot") {
-      if (u?.email && transport) void invite(u);
+      if (u?.email && transport) await invite(u);
       return r.json({ enabled: !!transport });
     }
     if (a === "login") {
@@ -837,10 +851,31 @@ app.post("/api/:action", async (q, r) => {
     "DELETE FROM sessions WHERE user IN (SELECT id FROM profiles WHERE expired=1)",
   );
   r.json({});
-});
+}));
+if(cloud){
+  await cloud.bind(db);
+  let working;
+  async function runMaintenance() {
+    await cloud.serial(async () => {
+      run("DELETE FROM sessions WHERE until<?", Date.now());
+      await cloud.daily();
+    });
+    // Let interactive requests run between outbound messages.
+    for (let i = 0; i < 50; i++) {
+      if (!(await cloud.serial(() => notices.tick(i > 0)))) break;
+    }
+  }
+  const maintenance = () => working ||= runMaintenance().finally(() => { working = null });
+  app.post("/jobs/maintenance",async(q,r)=>{
+    if(digest(q.get("authorization")||"")!==digest("Bearer "+env.BRDES_JOB_TOKEN))return r.sendStatus(403);
+    await maintenance();
+    r.sendStatus(204);
+  });
+  maintenanceTimer=setInterval(()=>maintenance().catch(()=>console.error("Maintenance failed")),60000).unref();
+}
 app.use((e, q, r, next) =>
-  r.status(400).json({
-    error: e.safe
+  r.status(e.unavailable?503:400).json({
+    error: e.safe||e.unavailable
       ? e.message
       : e.message.includes("UNIQUE")
         ? e.message.includes("users.phone")
@@ -849,6 +884,11 @@ app.use((e, q, r, next) =>
         : "Unable to process request.",
   }),
 );
-app.listen(env.PORT || 3000, env.HOST || "127.0.0.1", () =>
+const listener=app.listen(env.PORT || 3000, env.HOST || "127.0.0.1", () =>
   console.log(origin),
 );
+if(cloud)listener.once("close",()=>{clearInterval(maintenanceTimer);db.close();cloud.clean()});
+return listener;
+}
+module.exports=launch;
+if(require.main===module){if(process.env.RENDER==="true")throw Error("Use node cloud/start.js on Render");launch();}

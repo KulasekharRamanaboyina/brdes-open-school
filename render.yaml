@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: brdes-open-school
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeployTrigger: off
+    buildCommand: npm ci --omit=dev && node -e "require('fs').accessSync('dist/BRDES.apk')"
+    startCommand: node cloud/start.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.16.0"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: "0.0.0.0"
+      - key: NOTIFICATIONS_LIVE
+        value: "no"
+      - key: BRDES_JOB_TOKEN
+        generateValue: true
+      - key: BRDES_CLOUD_KEY
+        sync: false
+      - key: SUPABASE_DB_URL
+        sync: false
