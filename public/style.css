@@ -937,6 +937,96 @@ body:has(dialog[open]) {
     border-radius: 12px;
   }
 }
+#school-intro {
+  display: none;
+}
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference),
+  (max-height: 500px) and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  #school-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: clamp(24px, 5vh, 42px);
+    color: #fffdf4;
+    background:
+      radial-gradient(ellipse at 10% 0%, #46b4a483, transparent 58%),
+      radial-gradient(ellipse at 100% 100%, #228c78, transparent 55%),
+      linear-gradient(145deg, #065b5b, #003639 78%);
+    animation: intro-out 300ms 1150ms ease-in both;
+  }
+  #school-intro::before, #school-intro::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    width: 160%;
+    height: 75%;
+    left: -30%;
+    bottom: -53%;
+    border-radius: 50%;
+    border: 1px solid #ffe4a962;
+    background: linear-gradient(175deg, #ffffff1c, transparent 40%);
+    transform: rotate(-14deg);
+  }
+  #school-intro::after {
+    transform: rotate(18deg);
+    border-color: #baffed45;
+    bottom: -57%;
+  }
+  .intro-medallion {
+    position: relative;
+    padding: 12px;
+    border: 1px solid #ffffff52;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #ffffff40, #ffffff08);
+    box-shadow: 0 16px 42px #001e2566, 0 0 60px #83ffe52b;
+    animation: intro-arrive 600ms cubic-bezier(.2,.8,.2,1) both;
+  }
+  .intro-medallion .seal {
+    display: block;
+    width: clamp(80px, 34vmin, 152px);
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .intro-medallion::before {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: #ffe19b;
+    border-bottom-color: #ffe19b;
+    animation: intro-orbit 1150ms ease-out both;
+  }
+  .intro-title {
+    font: 700 clamp(32px, 10vmin, 44px)/1.1 Georgia, serif;
+    letter-spacing: .09em;
+    text-align: center;
+    animation: intro-arrive 500ms 180ms ease-out both;
+  }
+  .intro-title span {
+    display: block;
+    font: 600 12px/1.3 "Segoe UI", sans-serif;
+    margin-top: 10px;
+    text-transform: uppercase;
+    letter-spacing: .28em;
+    color: #ffe2a0;
+  }
+  @keyframes intro-arrive {
+    from { opacity: 0; transform: translateY(12px) scale(.92); }
+  }
+  @keyframes intro-orbit {
+    from { transform: rotate(-165deg); opacity: 0; }
+    to { transform: rotate(35deg); }
+  }
+  @keyframes intro-out {
+    to { opacity: 0; visibility: hidden; }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   button {
     transition: none;

@@ -52,6 +52,16 @@ async function run() {
       ),
     );
   await p.goto(base);
+  await p.waitForSelector("#school-intro", { state: "detached" });
+  for (const options of [
+    { viewport: { width: 1280, height: 800 } },
+    { viewport: { width: 360, height: 800 }, reducedMotion: "reduce" },
+  ]) {
+    const preview = await browser.newPage(options);
+    await preview.goto(base);
+    assert.equal(await preview.locator("#school-intro").count(), 0);
+    await preview.close();
+  }
   await fill("phone", phone);
   await fill("password", password);
   await width();

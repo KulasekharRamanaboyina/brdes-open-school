@@ -1,6 +1,22 @@
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
+{
+  const intro = $("#school-intro");
+  if (intro) {
+    const dismiss = () => intro.remove();
+    const style = getComputedStyle(intro);
+    if (style.display === "none" || style.visibility === "hidden") dismiss();
+    else {
+      intro.onanimationend = (event) => {
+        if (event.animationName === "intro-out") dismiss();
+      };
+      intro.onanimationcancel = dismiss;
+      intro.onclick = dismiss;
+      setTimeout(dismiss, 1600);
+    }
+  }
+}
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const icon = (n) => '<i data-lucide="' + n + '"></i>',
