@@ -10,6 +10,23 @@ const { open } = require("./cloud/store");
 const { start } = require("./cloud/runtime");
 const launch = require("./server");
 async function test() {
+  const { configure } = require("./cloud/start");
+  const config = {
+    RENDER: "true",
+    RENDER_EXTERNAL_URL: "https://example.onrender.com",
+    BRDES_CLOUD_KEY: crypto.randomBytes(32).toString("hex"),
+    SUPABASE_DB_URL:
+      "postgresql://postgres:" +
+      crypto.randomUUID() +
+      "@example.supabase.com:5432/postgres",
+  };
+  configure(config);
+  assert.equal(config.NODE_ENV, "production");
+  assert.equal(config.HOST, "0.0.0.0");
+  assert.throws(() => configure({ ...config, BRDES_CLOUD_KEY: "" }));
+  assert.throws(() =>
+    configure({ ...config, PUBLIC_URL: "http://example.org" }),
+  );
   const pg = new PGlite();
   const pool = {
     query: (...args) => pg.query(...args),
@@ -109,6 +126,18 @@ async function test() {
     file: bytes.toString("base64"),
   });
   await post("backup");
+  const jobToken = process.env.BRDES_JOB_TOKEN;
+  delete process.env.BRDES_JOB_TOKEN;
+  assert.equal(
+    (
+      await fetch(origin + "/jobs/maintenance", {
+        method: "POST",
+        headers: { authorization: "Bearer undefined" },
+      })
+    ).status,
+    403,
+  );
+  process.env.BRDES_JOB_TOKEN = jobToken;
   assert.equal(
     (await fetch(origin + "/jobs/maintenance", { method: "POST" })).status,
     403,

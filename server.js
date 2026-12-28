@@ -867,6 +867,7 @@ if(cloud){
   }
   const maintenance = () => working ||= runMaintenance().finally(() => { working = null });
   app.post("/jobs/maintenance",async(q,r)=>{
+    if((env.BRDES_JOB_TOKEN || "").trim().length < 32)return r.sendStatus(403);
     if(digest(q.get("authorization")||"")!==digest("Bearer "+env.BRDES_JOB_TOKEN))return r.sendStatus(403);
     await maintenance();
     r.sendStatus(204);
