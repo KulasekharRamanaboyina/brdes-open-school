@@ -53,8 +53,22 @@ async function run() {
     );
   await p.goto(base);
   await p.waitForSelector("#school-intro", { state: "detached" });
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await desktop.route("**/api/data", async route => {
+    await pending;
+    await route.continue();
+  });
+  await desktop.goto(base);
+  await desktop.waitForTimeout(1700);
+  assert.ok(await desktop.isVisible("#school-intro"));
+  release();
+  await desktop.waitForSelector("#school-intro", { state: "detached", timeout: 4000 });
+  assert.ok(await desktop.isVisible('[name="phone"]'));
+  await desktop.close();
   for (const options of [
-    { viewport: { width: 1280, height: 800 } },
+    { viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" },
     { viewport: { width: 360, height: 800 }, reducedMotion: "reduce" },
   ]) {
     const preview = await browser.newPage(options);

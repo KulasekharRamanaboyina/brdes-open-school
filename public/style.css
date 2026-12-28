@@ -940,8 +940,7 @@ body:has(dialog[open]) {
 #school-intro {
   display: none;
 }
-@media (max-width: 767px) and (prefers-reduced-motion: no-preference),
-  (max-height: 500px) and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   #school-intro {
     position: fixed;
     inset: 0;
@@ -1025,6 +1024,34 @@ body:has(dialog[open]) {
   }
   @keyframes intro-out {
     to { opacity: 0; visibility: hidden; }
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  #school-intro {
+    --desktop-loader: 1;
+    gap: 30px;
+    animation-delay: 15s;
+  }
+  #school-intro.ready {
+    animation-delay: 750ms;
+  }
+  .intro-medallion .seal {
+    width: clamp(76px, 18vh, 148px);
+  }
+  .intro-title::after {
+    content: "";
+    display: block;
+    margin: 30px auto 0;
+    width: 172px;
+    height: 3px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, transparent, #ffdf85, #fff8ce, transparent)
+      0 0 / 50% 100% no-repeat #ffffff30;
+    animation: intro-glide 1s ease-in-out infinite alternate;
+  }
+  @keyframes intro-glide {
+    from { background-position: -100% 0; }
+    to { background-position: 200% 0; }
   }
 }
 @media (prefers-reduced-motion: reduce) {

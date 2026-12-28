@@ -11,9 +11,11 @@ const $ = (s) => document.querySelector(s),
       intro.onanimationend = (event) => {
         if (event.animationName === "intro-out") dismiss();
       };
-      intro.onanimationcancel = dismiss;
+      intro.onanimationcancel = (event) => {
+        if (event.animationName === "intro-out") dismiss();
+      };
       intro.onclick = dismiss;
-      setTimeout(dismiss, 1600);
+      setTimeout(dismiss, style.getPropertyValue("--desktop-loader") ? 15500 : 1600);
     }
   }
 }
@@ -1136,8 +1138,13 @@ document.onsubmit = async (e) => {
     button.disabled = false;
   }
 };
-if (reset) login("reset");
-else refresh().catch(() => login());
+function finishIntro() {
+  $("#school-intro")?.classList.add("ready");
+}
+if (reset) {
+  login("reset");
+  finishIntro();
+} else refresh().catch(() => login()).finally(finishIntro);
 setInterval(() => {
   if (state && !admin && !modal.open && !document.hidden && !$("input:focus"))
     api("data")
