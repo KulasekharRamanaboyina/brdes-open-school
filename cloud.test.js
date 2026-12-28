@@ -10,6 +10,14 @@ const { open } = require("./cloud/store");
 const { start } = require("./cloud/runtime");
 const launch = require("./server");
 async function test() {
+  const pooler = require("./cloud/store").connect({
+    SUPABASE_DB_URL: "postgresql://test.pooler.supabase.com:5432/postgres",
+  });
+  assert.equal(pooler.options.ssl.rejectUnauthorized, true);
+  const root = new crypto.X509Certificate(pooler.options.ssl.ca);
+  assert.ok(root.ca && root.verify(root.publicKey));
+  assert.equal(root.subject.includes("Supabase Root 2021 CA"), true);
+  await pooler.end();
   const { configure } = require("./cloud/start");
   const config = {
     RENDER: "true",

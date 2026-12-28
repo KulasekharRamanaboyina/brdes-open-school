@@ -14,11 +14,16 @@ function connect(env = process.env) {
   )
     throw Error("Use a Supabase PostgreSQL URL with no query parameters.");
   const { Pool } = require("pg");
+  // Trust Supabase's public root only on the pooler connection.
+  const ca = env.SUPABASE_CA?.replace(/\\n/g, "\n") ||
+    (url.hostname.endsWith(".pooler.supabase.com")
+      ? fs.readFileSync(path.join(__dirname, "prod-ca-2021.crt"), "utf8")
+      : undefined);
   const pool = new Pool({
     connectionString: url.toString(),
     ssl: {
       rejectUnauthorized: true,
-      ...(env.SUPABASE_CA ? { ca: env.SUPABASE_CA.replace(/\\n/g, "\n") } : {}),
+      ...(ca ? { ca } : {}),
     },
     max: 2,
     connectionTimeoutMillis: 12000,
