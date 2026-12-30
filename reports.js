@@ -259,7 +259,6 @@ function pdf(r, name, title, sections, options = {}) {
   function section(label, headers, rows) {
     const widths = {
       "Monthly trends": [0.38, 0.29, 0.33],
-      "College performance": [0.3, 0.3, 0.13, 0.12, 0.15],
       Students: [0.22, 0.18, 0.16, 0.26, 0.18],
       Transactions: [0.1, 0.18, 0.24, 0.28, 0.2],
       Exams: [0.25, 0.18, 0.26, 0.16, 0.15],
@@ -561,13 +560,6 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
   if (type === "template")
     return workbook(r, "Template", [
       ["Students", columns, []],
-      [
-        "Active colleges",
-        ["university", "college"],
-        all(
-          "SELECT * FROM colleges WHERE archived=0 AND universityArchived=0",
-        ).map((c) => [c.university, c.college]),
-      ],
     ]);
   check(["xlsx", "pdf"].includes(type));
   const uni = q.query.university || "";
@@ -596,10 +588,8 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
     ? one("SELECT college,university FROM colleges WHERE id=?", id)
     : null;
   const scope = [
-    institution?.college || "All colleges",
-    uni || institution?.university || "All universities",
-    period,
-  ].join("  /  ");
+    institution?.college, uni || institution?.university, period,
+  ].filter(Boolean).join("  /  ");
   const enrolled = all(
     "SELECT * FROM profiles WHERE role='student' AND (?=0 OR collegeId=?) AND (?='' OR university=?) ORDER BY name",
     id,
@@ -648,31 +638,8 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
   const monthly = [...months.values()]
     .sort()
     .map(([m, n, v]) => [m, n, rupees(v)]);
-  const institutions = all("SELECT * FROM colleges")
-    .filter((c) => (!id || id === c.id) && (!uni || uni === c.university))
-    .map((c) => {
-      const results = exams.filter(
-        (x) =>
-          people.get(x.student).collegeId === c.id && x.result !== "Pending",
-      );
-      const passed = results.filter((x) => x.result === "Passed").length;
-      return [
-        c.university,
-        c.college,
-        profiles.filter((p) => p.collegeId === c.id).length,
-        results.length,
-        results.length
-          ? Math.round((100 * passed) / results.length) + "%"
-          : "-",
-      ];
-    });
   const sections = [
     ["Monthly trends", ["Month", "Admissions", "Net INR"], monthly],
-    [
-      "College performance",
-      ["University", "College", "Students", "Graded", "Pass rate"],
-      institutions,
-    ],
     [
       "Students",
       ["Name", "Admission no.", "Status", "College", "Due INR"],
@@ -699,13 +666,13 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
         ["EXAM RECORDS", String(exams.length)],
       ],
     });
-  sections[2][1].push("University", "Batch", "Course", "Group", "Admitted");
+  sections[1][1].push("University", "Batch", "Course", "Group", "Admitted");
   profiles.forEach((p, i) =>
     students[i].push(p.university, p.batch, p.course, p.studyGroup, p.admitted),
   );
-  sections[3][1].push("Method", "Reference");
+  sections[2][1].push("Method", "Reference");
   payments.forEach((p, i) => tx[i].push(p.method, p.reference));
-  for (const i of [0, 2, 3])
+  for (const i of [0, 1, 2])
     for (const row of sections[i][2])
       row[i === 0 ? 2 : 4] = Number(row[i === 0 ? 2 : 4]);
   return reportWorkbook(r, sections, scope);

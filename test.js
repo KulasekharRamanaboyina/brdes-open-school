@@ -118,13 +118,9 @@ async function run() {
   await width();
   await checkHover(p, ".detail");
   await checkHover(p, ".metric");
-  await p.selectOption("#universityFilter", "Valley Open University");
-  assert.equal(await p.innerText(".metric strong"), "18");
-  await p.selectOption("#collegeFilter", "1");
-  assert.equal(await p.innerText(".metric strong"), "9");
-  await p.selectOption("#universityFilter", "");
+  assert.equal(await p.locator("#universityFilter,#collegeFilter").count(), 0);
   assert.equal(await p.innerText('.metric[data-scope="Expired"] strong'), "6");
-  assert.equal(await p.locator(".analysis").count(), 8);
+  assert.equal(await p.locator(".analysis").count(), 5);
   const overdue = await p.innerText('[data-scope="Overdue"] b');
   assert.equal(
     overdue,
@@ -173,7 +169,7 @@ async function run() {
     );
   }
   await click('.tabs [data-id="Dashboard"]');
-  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 3);
+  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 2);
   await click('[data-act="institution"]');
   await fill("university", "Test University");
   await fill("college", "First College");
@@ -186,16 +182,9 @@ async function run() {
   await p.waitForSelector("dialog", { state: "hidden" });
   await click('.tabs [data-id="Students"]');
   await click('[data-act="add"]');
-  assert.equal(await p.innerText("#placementUniversity"), "Another University");
-  await p.selectOption("#placementCollege", "");
-  assert.equal(
-    await p.innerText("#placementUniversity"),
-    "Select a college to see its university",
-  );
-  await p.selectOption("#placementCollege", {
-    label: "First College · Test University",
-  });
-  assert.equal(await p.innerText("#placementUniversity"), "Test University");
+  assert.equal(await p.locator("#placementCollege").count(), 0);
+  await fill("targetUniversity", "Test University");
+  await fill("targetCollege", "First College");
   async function upload() {
     await p.setInputFiles("#picture", "public/logo.png");
     await p.waitForSelector('.preview img[alt="Photo preview"]');
@@ -214,13 +203,11 @@ async function run() {
   await width();
   await click(".detail");
   await click('[data-act="modify"]');
-  assert.equal(await p.inputValue("#placementCollege"), "1");
+  assert.equal(await p.inputValue("[name=targetCollege]"), "First College");
   assert.equal(await p.inputValue("[name=admissionNumber]"), "00123/A");
   assert.equal(await p.inputValue("[name=batch]"), "2025–2028");
   assert.equal(await p.inputValue("[name=studyGroup]"), "MPC");
-  assert.equal(await p.innerText("#placementUniversity"), "Test University");
-  await p.selectOption("#placementCollege", "2");
-  assert.equal(await p.innerText("#placementUniversity"), "Another University");
+  assert.equal(await p.inputValue("[name=targetUniversity]"), "Test University");
   await click('dialog[open] [data-act="close"]');
   await p.setViewportSize({ width: 1280, height: 800 });
   await click('main nav [data-id="Dashboard"]');
@@ -387,7 +374,8 @@ async function run() {
   await p.reload();
   await p.click('[data-act="communications"]');
   await p.click('[data-act="compose"]');
-  await p.selectOption("#announce [name=collegeId]", "1");
+  await fill("targetUniversity", "Test University");
+  await fill("targetCollege", "First College");
   await p.fill("#announce [name=title]", "Orientation");
   await p.fill("#announce [name=body]", "Meet on campus");
   await p.click("#announce .primary");
@@ -654,7 +642,7 @@ async function run() {
   assert.equal((await admin("data")).records.length, 4);
   assert.equal((await admin("data")).documents.length, 0);
   await click('main nav [data-id="Results"]');
-  await p.waitForSelector(".updates");
+  assert.equal(await p.locator(".updates").count(), 0);
   await width();
   assert.deepEqual(errors, []);
   console.log(

@@ -17,9 +17,6 @@ function useData(data, reset = false) {
   );
   state = { ...data, students, records };
 }
-function universityNames() {
-  return [...new Set(catalogue.colleges.map((c) => c.university))];
-}
 function choices(options, current) {
   return options
     .map(
@@ -34,68 +31,26 @@ function choices(options, current) {
     )
     .join("");
 }
-function admissionsBar() {
-  const colleges = catalogue.colleges.filter(
-    (c) => !universityFilter || c.university === universityFilter,
-  );
-  return `<section class="institutions">
- <select aria-label="Filter by university" id="universityFilter">${choices([["", "All universities"], ...universityNames().map((n) => [n, n])], universityFilter)}</select>
- <select aria-label="Filter by college" id="collegeFilter">${choices([["", "All colleges"], ...colleges.map((c) => [c.id, c.college + (universityFilter ? "" : " · " + c.university)])], collegeFilter)}</select>
- ${state.sample ? "" : btn("institution", "Add college", "plus", "", "college-add")}
- </section>`;
-}
 function institutionDialog() {
-  popup(
-    "Add college",
-    "<p>Select an existing university or enter a new one.</p>" +
-      input("university", "University") +
-      '<datalist id="universities">' +
-      universityNames()
-        .map((n) => '<option value="' + esc(n) + '"></option>')
-        .join("") +
-      "</datalist>" +
-      input("college", "College"),
-    "institution",
-    "Save college",
-  );
-  modal.querySelector("[name=university]").setAttribute("list", "universities");
-  modal.querySelector("[name=university]").value = universityFilter;
+  popup("Add college", input("university", "University") + input("college", "College"), "institution", "Save college");
 }
-function placementFields(x) {
-  const selected = x.id ? x.collegeId : collegeFilter;
-  const colleges = catalogue.colleges
-    .filter(
-      (c) => c.id === x.collegeId || (!c.archived && !c.universityArchived),
-    )
-    .sort(
-      (a, b) =>
-        a.college.localeCompare(b.college, "en-IN", { sensitivity: "base" }) ||
-        a.university.localeCompare(b.university),
-    );
-  const counts = new Map();
-  for (const c of colleges) {
-    const key = c.college.toLowerCase();
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  const options = colleges.map((c) => [
-    c.id,
-    counts.get(c.college.toLowerCase()) > 1
-      ? c.college + " · " + c.university
-      : c.college,
-  ]);
-  return (
-    '<label>College<select name="collegeId" id="placementCollege" required>' +
-    choices([["", "Select college"], ...options], selected) +
-    '</select></label><label>University<output id="placementUniversity" for="placementCollege" aria-live="polite">' +
-    esc(placementUniversityName(selected)) +
-    "</output></label>"
-  );
+function placementFields(x = {}) {
+  return input("targetUniversity", "University", "text", x.university || "") +
+    input("targetCollege", "College", "text", x.college || "") +
+    hidden("originalPlacement", x.collegeId || "");
 }
-function placementUniversityName(id) {
-  return (
-    catalogue.colleges.find((c) => c.id === Number(id))?.university ||
-    "Select a college to see its university"
+function resolvePlacement(data) {
+  const normalize = (s) => s.trim().toLowerCase();
+  const match = catalogue.colleges.find((c) =>
+    normalize(c.university) === normalize(data.targetUniversity) &&
+    normalize(c.college) === normalize(data.targetCollege) &&
+    (c.id === Number(data.originalPlacement) || (!c.archived && !c.universityArchived))
   );
+  if (!match) throw Error("Check the university and college names or add the college from the dashboard.");
+  data.collegeId = String(match.id);
+  delete data.targetUniversity;
+  delete data.targetCollege;
+  delete data.originalPlacement;
 }
 function audience(x) {
   if (x.student) return person(x.student)?.name || "Student";
@@ -104,62 +59,31 @@ function audience(x) {
   return c.college + " · " + c.university;
 }
 function dateAudience(x) {
-  const current =
-    x.student ||
-    ((x.id ? x.collegeId : collegeFilter)
-      ? "college-" + (x.collegeId || collegeFilter)
-      : x.id
-        ? "0"
-        : "");
+  const target = catalogue.colleges.find((c) => c.id === x.collegeId);
+  const current = x.student || (target ? "college" : x.id ? "0" : "");
   return (
     '<label>Visible to<select name="audience" required>' +
-    choices(
-      [
-        ["", "Choose recipients"],
-        ["0", "All students across all colleges"],
-        ...catalogue.colleges.map((c) => [
-          "college-" + c.id,
-          c.college + " · " + c.university,
-        ]),
-        ...state.students.map((s) => [s.id, s.name + " #" + s.id]),
-      ],
-      current,
-    ) +
-    "</select></label>"
+    choices([
+      ["", "Choose recipients"],
+      ["0", "All students"],
+      ["college", "One college"],
+      ...state.students.map((s) => [s.id, s.name + " #" + s.id]),
+    ], current) +
+    '</select></label><fieldset id="datePlacement"' +
+    (current === "college" ? "" : " hidden disabled") + ">" +
+    placementFields(target) + "</fieldset>"
   );
 }
-document.addEventListener("change", (e) => {
-  const el = e.target;
-  if (el.id === "placementCollege") {
-    modal.querySelector("#placementUniversity").textContent =
-      placementUniversityName(el.value);
-    return;
-  }
-  if (!["collegeFilter", "universityFilter"].includes(el.id)) return;
-  if (el.id === "universityFilter") {
-    universityFilter = el.value;
-    collegeFilter = "";
-  } else {
-    collegeFilter = el.value;
-    if (collegeFilter)
-      universityFilter = catalogue.colleges.find(
-        (c) => c.id === +collegeFilter,
-      ).university;
-  }
-  filter = scope = "";
-  useData(catalogue);
-  render();
+document.addEventListener("change", (event) => {
+  if (event.target.name !== "audience") return;
+  const fields = event.target.form.querySelector("#datePlacement");
+  fields.hidden = fields.disabled = event.target.value !== "college";
 });
 function examUpdates() {
-  const colleges = admin
-    ? catalogue.colleges.filter(
-        (c) =>
-          (!universityFilter || universityFilter === c.university) &&
-          (!collegeFilter || +collegeFilter === c.id),
-      )
-    : state.me.collegeId
-      ? [{ ...state.me, id: state.me.collegeId }]
-      : [];
+  if (admin) return "";
+  const colleges = state.me.collegeId
+    ? [{ ...state.me, id: state.me.collegeId }]
+    : [];
   if (!colleges.length)
     return '<article class="updates">Assign a college to preview its exam updates.</article>';
   const results = page === "Results";

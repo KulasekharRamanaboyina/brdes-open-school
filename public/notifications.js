@@ -61,20 +61,9 @@ function communications() {
   );
 }
 function compose() {
-  const colleges = state.colleges.filter(
-    (c) =>
-      !c.archived &&
-      !c.universityArchived &&
-      (!universityFilter || c.university === universityFilter),
-  );
   popup(
     "New announcement",
-    '<label>College<select required name="collegeId"><option value="">Choose college</option>' +
-      choices(
-        colleges.map((c) => [c.id, c.college + " · " + c.university]),
-        collegeFilter,
-      ) +
-      "</select></label>" +
+    placementFields() +
       input("title", "Title").replace('maxlength="500"', 'maxlength="100"') +
       '<label>Message<textarea required name="body" maxlength="500" rows="5"></textarea></label><p>Publishes to eligible students at this college, including their enabled reminder channels.</p>',
     "announce",

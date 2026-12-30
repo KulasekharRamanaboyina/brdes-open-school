@@ -181,27 +181,6 @@ function analytics(students, fees, exams) {
   const issued = state.students.filter(
     (x) => x.certificate && inPeriod(x.certificate),
   ).length;
-  function byInstitution(key, title) {
-    const groups = new Map();
-    for (const x of students) {
-      const name = x.collegeId
-        ? key === "university"
-          ? x.university
-          : x.college + " · " + x.university
-        : "Unassigned";
-      groups.set(name, (groups.get(name) || 0) + 1);
-    }
-    return (
-      '<article class="analysis"><h3>' +
-      title +
-      "</h3>" +
-      ([...groups]
-        .sort((a, b) => b[1] - a[1])
-        .map(([name, n]) => drill("Students", key + " · " + name, name, n))
-        .join("") || "<p>No enrolments yet.</p>") +
-      "</article>"
-    );
-  }
   return `<article class="analysis"><h3>Fee collection</h3><p>${money(billed)} billed across ${fees.length} fee records${rangeFrom || rangeTo ? " · Current balances by due date" : ""}</p>
  <div class="chart">${ring(paid, billed, "collected")}<div>
  ${drill("Fees", "Collected", "Paid", money(paid))}
@@ -214,7 +193,6 @@ function analytics(students, fees, exams) {
  ${drill("Exams", "Failed", "Failed", failed)}
  ${drill("Exams", "Pending", "Pending", exams.length - graded)}
  </div></div></article>
- ${byInstitution("university", "Enrolment by university")}${byInstitution("college", "Enrolment by college")}
  <article class="analysis"><h3>Enrolment by course</h3>${
    [...courses]
      .sort((a, b) => b[1] - a[1])
@@ -241,14 +219,6 @@ function awaitingCertificate(student, exams) {
 }
 function matchesScope(x) {
   if (!scope) return true;
-  if (scope.startsWith("university · "))
-    return scope === "university · " + (x.university || "Unassigned");
-  if (scope.startsWith("college · "))
-    return (
-      scope ===
-      "college · " +
-        (x.collegeId ? x.college + " · " + x.university : "Unassigned")
-    );
   if (scope.startsWith("Course · "))
     return x.course === scope.slice("Course · ".length);
   switch (scope) {

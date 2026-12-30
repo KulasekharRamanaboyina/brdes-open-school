@@ -270,7 +270,7 @@ function render() {
  <section class="work"><header><span class="mobile-brand">${logo}</span><h2>${labels[page] || page}</h2>${admin ? "" : bell()}<button type="button" data-act="account" aria-label="My account">${avatar(me)}<span>${admin ? "Admin" : esc(me.name.split(" ")[0])}</span></button></header>
  ${alerts.length ? `<div class="alert">${btn("notices", "View notifications", "megaphone", "", "tiny")}<div><span style="animation-duration:${Math.max(14, alerts.join("").length / 10)}s;animation-play-state:${paused ? "paused" : "running"}">${esc(alerts.join("　　 •　　 "))}</span></div>${btn("pause", paused ? "Play" : "Pause", paused ? "play" : "pause", "", "tiny")}</div>` : ""}
   ${admin && page === "Dashboard" ? `<section class="source ${state.sample ? "sample" : ""}"><strong>${state.sample ? "Sample data · Read only" : "Live admissions"}</strong>${btn("dataset", state.sample ? "Back to live" : "Sample data", state.sample ? "undo-2" : "chart-pie")}</section>` : ""}
- ${page === "Dashboard" ? (admin ? admissionsBar() + toolbar() : serviceLinks()) : ""}<div class="content"></div></section>`;
+ ${page === "Dashboard" ? (admin ? toolbar() : serviceLinks()) : ""}<div class="content"></div></section>`;
   content();
   setupDock();
 }
@@ -494,13 +494,10 @@ function row(k, x, compact = false) {
     ? [
         "#" + Math.abs(x.id),
         x.course,
-        x.college || "College unassigned",
-        x.university,
         x.phone,
       ]
     : [
         admin ? audience(x) : "",
-        state.sample && exam ? person(x.student)?.college : "",
         date(x.date),
         exam ? x.time : "",
         k === "Exams" && x.date >= today() && x.result === "Pending"
@@ -620,7 +617,7 @@ function edit(id) {
             ["", "Select student"],
             ...state.students.map((s) => [
               s.id,
-              s.name + " #" + s.id + " · " + (s.college || "Unassigned"),
+              s.name + " #" + s.id,
             ]),
           ])) +
       (k === "Exams"
@@ -1042,6 +1039,7 @@ document.onsubmit = async (e) => {
   const button = form.querySelector(".primary");
   button.disabled = true;
   try {
+    if ("targetCollege" in data) resolvePlacement(data);
     if (a === "document" || a === "issue")
       data.file = await readDocument(
         form.querySelector("#documentFile").files[0],
@@ -1049,12 +1047,7 @@ document.onsubmit = async (e) => {
     if (form.photo !== undefined) data.photo = form.photo;
     if (a === "photo" && form.photo === undefined)
       throw Error("Choose a picture first.");
-    if (data.audience) {
-      if (data.audience.startsWith("college-")) {
-        data.collegeId = data.audience.slice(8);
-        data.student = "0";
-      } else data.student = data.audience;
-    }
+    if (data.audience) data.student = data.audience === "college" ? "0" : data.audience;
     if (a === "previewImport") {
       const file = form.querySelector("#bulkFile").files[0];
       if (file.size > 2097152) throw Error("Choose a file under 2 MB.");
@@ -1065,23 +1058,10 @@ document.onsubmit = async (e) => {
     modal.close();
     if (a === "previewImport" || a === "register")
       return await importResponse(a, data, res);
-    if (a === "manageCollege") {
-      universityFilter = collegeFilter = filter = scope = "";
-    }
     if (a === "institution") {
-      const data = await api("data");
-      collegeFilter = String(res.cid);
-      universityFilter = data.colleges.find((c) => c.id === res.cid).university;
-      if (data.students.some((s) => !s.collegeId))
-        universityFilter = collegeFilter = "";
-      useData(data);
-      scope = filter = "";
+      useData(await api("data"), true);
       render();
-      toast(
-        collegeFilter
-          ? "College saved and selected."
-          : "College saved. Edit unassigned students to enrol them.",
-      );
+      toast("College saved.");
       return;
     }
     if (a === "forgot") {
@@ -1120,7 +1100,6 @@ document.onsubmit = async (e) => {
     if (["issue", "withdraw", "track"].includes(a))
       serviceAction("services", data.student);
     if (["respond", "enquire"].includes(a)) inbox();
-    if (a === "manageCollege") directory();
     if (a === "academic") academics();
     if (a === "review") reviews();
     if (a === "payment")

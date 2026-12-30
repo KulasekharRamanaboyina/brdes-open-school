@@ -4,7 +4,7 @@ function lifeOf(s) {
 function toolbar() {
   if (!admin || state.sample) return "";
   const items = [
-    ["manage", "Institutions", "landmark"],
+    ["institution", "Add college", "plus"],
     ["bulk", "Import", "file-up"],
     ["academics", "Academics", "book-open"],
     ["reports", "Reports", "chart-column"],
@@ -72,31 +72,6 @@ function managerRow(title, key, archived) {
     "</div>"
   );
 }
-function directory() {
-  const body = universityNames()
-    .map((u) => {
-      const group = catalogue.colleges.filter((c) => c.university === u);
-      return (
-        '<section class="directory">' +
-        managerRow(
-          u,
-          "University:" + group[0].id,
-          group[0].universityArchived,
-        ) +
-        group
-          .map((c) => managerRow(c.college, "College:" + c.id, c.archived))
-          .join("") +
-        "</section>"
-      );
-    })
-    .join("");
-  popup(
-    "Institutions",
-    "<p>Rename across linked records. Archiving stops new enrolments and keeps existing students.</p>" +
-      btn("institution", "Add college", "plus", "", "quick") +
-      body,
-  );
-}
 function academics() {
   const pending = state.records.filter((x) => x.kind === "Exams" && x.backlog);
   const html = ["Semester", "Subject", "Batch"]
@@ -130,17 +105,9 @@ function academics() {
 function changeItem(act, key) {
   const [level, n] = key.split(":"),
     id = Number(n);
-  const institution = ["University", "College"].includes(level);
-  const x = (institution ? catalogue.colleges : catalogue.academics).find(
-    (item) => item.id === id,
-  );
-  const title = x?.[institution ? level.toLowerCase() : "name"] || "";
-  const name =
-    act === "rename" && level === "College"
-      ? "Edit"
-      : act === "newAcademic"
-        ? "Add"
-        : act[0].toUpperCase() + act.slice(1);
+  const x = catalogue.academics.find((item) => item.id === id);
+  const title = x?.name || "";
+  const name = act === "newAcademic" ? "Add" : act[0].toUpperCase() + act.slice(1);
   popup(
     name + " " + level.toLowerCase(),
     hidden("id", id || 0) +
@@ -150,22 +117,8 @@ function changeItem(act, key) {
       (["archive", "restore"].includes(act)
         ? "<p>" + name + " " + esc(title) + "?</p>"
         : input("name", level + " name", "text", title) +
-          (level === "College"
-            ? dropdown(
-                "university",
-                "Affiliated university",
-                universityNames().filter(
-                  (u) =>
-                    u === x.university ||
-                    catalogue.colleges.some(
-                      (c) => c.university === u && !c.universityArchived,
-                    ),
-                ),
-                x.university,
-              )
-            : "") +
           (id ? "<p>Changes apply to all linked records.</p>" : "")),
-    institution ? "manageCollege" : "academic",
+    "academic",
     name,
   );
 }
@@ -298,41 +251,9 @@ function metrics(students, tx, exams) {
         '"></progress></div></div>',
     )
     .join("");
-  const colleges = state.colleges.filter(
-    (c) =>
-      (!collegeFilter || c.id === +collegeFilter) &&
-      (!universityFilter || c.university === universityFilter),
-  );
   return (
     '<article class="analysis"><h3>Admissions & collections</h3><p>By month · Undated includes opening balances</p><div class="scroll-data">' +
     (lines || empty) +
-    "</div></article>" +
-    '<article class="analysis"><h3>College performance</h3><p>Pass rate among graded exams</p><div class="scroll-data">' +
-    (colleges
-      .map((c) => {
-        const graded = exams.filter(
-          (x) => person(x.student)?.collegeId === c.id,
-        );
-        const n = graded.filter((x) => x.result === "Passed").length;
-        return (
-          '<button class="breakdown" data-act="performance" data-id="' +
-          c.id +
-          '"><span>' +
-          esc(c.college) +
-          "<br>" +
-          esc(c.university) +
-          "</span><b>" +
-          (graded.length
-            ? Math.round((n * 100) / graded.length) +
-              "% · " +
-              n +
-              "/" +
-              graded.length
-            : "No grades") +
-          "</b></button>"
-        );
-      })
-      .join("") || empty) +
     "</div></article>"
   );
 }
@@ -347,14 +268,7 @@ function showReports() {
     rangeTo;
   popup(
     "Download reports",
-    "<p>Includes monthly trends, college performance, students, transactions and exams. University and college filters apply.</p><p>" +
-      esc(universityFilter || "All universities") +
-      " · " +
-      esc(
-        catalogue.colleges.find((c) => c.id === +collegeFilter)?.college ||
-          "All colleges",
-      ) +
-      "</p><p>" +
+    "<p>Includes monthly trends, students, transactions and exams.</p><p>" +
       periodLabel() +
       '</p><a class="file-link" download href="/files/xlsx/' +
       params +
@@ -446,9 +360,6 @@ async function managementAction(act, id) {
   if (!admin || (state.sample && act !== "performance")) return;
   const x = state.records.find((x) => x.id === +id);
   switch (act) {
-    case "manage":
-      directory();
-      break;
     case "academics":
       academics();
       break;
@@ -495,19 +406,6 @@ async function managementAction(act, id) {
               )
             : ""),
       );
-      break;
-    }
-    case "performance": {
-      dateDrill = !!(rangeFrom || rangeTo);
-      collegeFilter = id;
-      universityFilter = catalogue.colleges.find(
-        (c) => c.id === +id,
-      ).university;
-      useData(catalogue);
-      page = "Results";
-      filter = scope = "";
-      render();
-      scrollTo(0, 0);
       break;
     }
     case "backlogs":

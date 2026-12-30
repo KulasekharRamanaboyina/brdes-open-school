@@ -169,6 +169,7 @@ async function test() {
   await exported.xlsx.load(
     await (await p.request.get(base + "/files/xlsx/1")).body(),
   );
+  assert.equal(exported.getWorksheet("College performance"), undefined);
   for (const sheet of exported.worksheets) {
     assert.equal(sheet.getImages().length, 1);
     assert.match(sheet.getCell("B1").value, /BRDES Open School/);
@@ -216,7 +217,7 @@ async function test() {
   });
   assert.equal((await post("data")).documents[0].review, "Approved");
   await p.reload();
-  for (const act of ["manage", "academics", "logs", "reports", "reviews"]) {
+  for (const act of ["institution", "academics", "logs", "reports", "reviews"]) {
     await click(act);
     await p.waitForSelector("dialog[open]");
     await width();
