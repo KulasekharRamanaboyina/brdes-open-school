@@ -32,11 +32,11 @@ function choices(options, current) {
     .join("");
 }
 function institutionDialog() {
-  popup("Add college", input("university", "University") + input("college", "College"), "institution", "Save college");
+  popup("Add college", input("university", "University / Board") + input("college", "College"), "institution", "Save college");
 }
 function placementFields(x = {}) {
-  return input("targetUniversity", "University", "text", x.university || "") +
-    input("targetCollege", "College", "text", x.college || "") +
+  return input("targetUniversity", "University / Board", "text", x.university || "") +
+    input("targetCollege", "College name", "text", x.college || "") +
     hidden("originalPlacement", x.collegeId || "");
 }
 function resolvePlacement(data) {
@@ -58,99 +58,216 @@ function audience(x) {
   const c = catalogue.colleges.find((c) => c.id === x.collegeId);
   return c.college + " · " + c.university;
 }
-function dateAudience(x) {
-  const target = catalogue.colleges.find((c) => c.id === x.collegeId);
-  const current = x.student || (target ? "college" : x.id ? "0" : "");
-  return (
-    '<label>Visible to<select name="audience" required>' +
-    choices([
-      ["", "Choose recipients"],
-      ["0", "All students"],
-      ["college", "One college"],
-      ...state.students.map((s) => [s.id, s.name + " #" + s.id]),
-    ], current) +
-    '</select></label><fieldset id="datePlacement"' +
-    (current === "college" ? "" : " hidden disabled") + ">" +
-    placementFields(target) + "</fieldset>"
-  );
+function teamSummary() {
+  const staff = state.team.filter(m => m.role === "staff").length;
+  return btn("team", "Admissions team / " + staff + " Staff / " + (state.team.length - staff) + " PROs", "users");
 }
-document.addEventListener("change", (event) => {
-  if (event.target.name !== "audience") return;
-  const fields = event.target.form.querySelector("#datePlacement");
-  fields.hidden = fields.disabled = event.target.value !== "college";
-});
-function examUpdates() {
-  if (admin) return "";
-  const colleges = state.me.collegeId
-    ? [{ ...state.me, id: state.me.collegeId }]
-    : [];
-  if (!colleges.length)
-    return '<article class="updates">Assign a college to preview its exam updates.</article>';
-  const results = page === "Results";
-  const heading = results ? "Result releases" : "Upcoming timetable";
-  const content = colleges
-    .map((c) => {
-      const local = state.sample
-        ? rows(page).filter(
-            (x) =>
-              person(x.student)?.collegeId === c.id &&
-              (results || x.date >= today()),
-          )
-        : mockCollegeUpdates(c, results);
-      const records = state.sample
-        ? [...new Map(local.map((x) => [x.title + x.date, x])).values()]
-        : local;
-      return (
-        "<section><h4>" +
-        esc(c.college) +
-        "</h4><p>" +
-        esc(c.university) +
-        "</p>" +
-        (records
-          .map((x) => {
-            const info = results
-              ? state.sample
-                ? "Results published"
-                : x.result + " · " + x.marks + " / 100"
-              : x.time + " · " + x.details;
-            return (
-              '<div class="line field"><span>' +
-              esc(x.title) +
-              "<br>" +
-              date(x.date) +
-              "</span><b>" +
-              esc(info) +
-              "</b></div>"
-            );
-          })
-          .join("") || "<p>No updates.</p>") +
-        "</section>"
-      );
-    })
-    .join("");
-  return (
-    '<article class="updates"><details ' +
-    (state.sample ? "open" : "") +
-    "><summary>" +
-    heading +
-    " · Mock preview</summary><p>Simulated college updates only. These do not change actual student records.</p>" +
-    content +
-    "</details></article>"
-  );
+function admissionRows(students) {
+  return students.map(s => `<p><b>${esc(s.name)}</b> &middot; ${esc(s.course)}<br>${esc(s.college)} &middot; ${date(s.admitted)}</p>`).join("") || "<p>No admissions yet.</p>";
 }
-function mockCollegeUpdates(c, results) {
-  const offset = c.id % 5;
-  const start = Date.parse(today());
-  return ["English", "Computer applications", "Environmental studies"].map(
-    (title, i) => ({
-      title,
-      date: new Date(start + ((results ? -32 : 5) + offset + 3 * i) * 86400000)
-        .toISOString()
-        .slice(0, 10),
-      time: (offset + i) % 2 ? "10:00" : "14:00",
-      details: "Hall " + (1 + offset + i),
-      result: "Passed",
-      marks: 55 + ((offset * 7 + i * 11) % 43),
-    }),
-  );
+function proList(members, students) {
+  return members.map(m => {
+    const group = students.filter(s => s.managerId === m.id);
+    return `<details><summary>${esc(m.name)} &middot; ${group.length} admissions</summary>
+      ${esc(m.phone)} ${admin ? btn("invite","Send access link","send",m.id,"tiny") : ""}
+      ${admissionRows(group)}</details>`;
+  }).join("") || "<p>No PROs assigned yet.</p>";
+}
+function showTeam() {
+  const staff = state.team.filter(m => m.role === "staff");
+  const direct = state.team.filter(m => m.role === "pro" && m.managerId === state.me.id);
+  const students = catalogue.students.filter(s => s.managerId === state.me.id);
+  popup("Admissions team", '<div class="team-actions">' +
+    btn("member","Add staff","user-plus","","primary") +
+    btn("member","Add PRO","user-plus",state.me.id) +
+    btn("admit","Add student","user-plus") + "</div>" +
+    (direct.length ? '<article class="team-card"><strong>PROs under Admin</strong>' + proList(direct,catalogue.students) + "</article>" : "") +
+    (students.length ? '<details class="team-card"><summary>Direct admissions (' + students.length + ')</summary>' + admissionRows(students) + "</details>" : "") +
+    staffCards(staff));
+}
+function staffCards(staff) {
+  return staff.map(m => {
+      const pros = state.team.filter(p => p.role === "pro" && p.managerId === m.id);
+      return `<article class="team-card"><strong>${esc(m.name)}</strong> &middot; ${pros.length} PROs
+        <div>${esc(m.phone)} ${btn("invite","Send access link","send",m.id,"tiny")}</div>
+        ${proList(pros, catalogue.students)}
+        ${btn("member","Add PRO","user-plus",m.id)}</article>`;
+    }).join("");
+}
+function assignmentOptions(role) {
+  return state.team.filter(m => m.role === role).map(m => [m.id, m.name + " / " + m.phone]);
+}
+
+function assignmentField(label, options, selected) {
+  return '<label>' + label + '<select name="managerId">' +
+    choices(options, selected) + "</select></label>";
+}
+
+function assignStaffField(managerId) {
+  const options = admin
+    ? [[state.me.id, "Directly under Admin"], ...assignmentOptions("staff")]
+    : [[state.me.id, state.me.name + " (you)"]];
+  return assignmentField("Assign to Staff", options, managerId);
+}
+
+function assignProField(student = null) {
+  if (state.me.role === "pro") return "";
+  const options = assignmentOptions("pro");
+  if (!admin)
+    return '<label>Assign to PRO<select required name="managerId">' +
+      choices([["", "Select a PRO"], ...options], "") + "</select></label>";
+  return assignmentField("Assign to PRO", [
+    [state.me.id, "Direct admission by Admin"],
+    ...(student ? [["", "Unassigned"]] : []), ...options,
+  ], student ? student.managerId ?? "" : state.me.id);
+}
+
+function admitStudent() {
+  if (state.me.role === "staff" && !state.team.length)
+    return toast("Add a PRO to your team before admitting a student.");
+  const colleges = state.colleges.filter(c => !c.archived && !c.universityArchived);
+  if (admin && !colleges.length) return institutionDialog();
+  if (!colleges.length) return toast("Ask Admin to add an active college first.");
+  popup("New admission", hidden("kind","Students") + assignProField() +
+    input("name","Full name") + input("phone","Mobile number (login)","tel") +
+    '<label>University / College<select required name="collegeId">' +
+    choices([["","Select college"], ...colleges.map(c => [c.id,c.university+" / "+c.college])],"") +
+    "</select></label>" + input("course","Course / programme") +
+    input("admitted","Admission date","date",today()) +
+    input("admissionNumber","Admission No.","text","",true) +
+    input("batch","Batch","text","",true) +
+    input("email","Recovery email (optional)","email","",true), "save","Create & invite");
+}
+const countOf = (n = 0, noun) => n + " " + noun + (n === 1 ? "" : "s");
+function peopleDirectory() {
+  const {team, students, me} = catalogue;
+  const members = new Map(team.map(m => [m.id, m]));
+  const staff = team.filter(m => m.role === "staff");
+  const pros = team.filter(m => m.role === "pro");
+  const totals = new Map();
+  const increment = id => totals.set(id, (totals.get(id) || 0) + 1);
+  for (const student of students) {
+    increment(student.managerId);
+    const pro = members.get(student.managerId);
+    if (pro?.managerId) increment(pro.managerId);
+  }
+  const proCounts = new Map();
+  for (const pro of pros)
+    proCounts.set(pro.managerId, (proCounts.get(pro.managerId) || 0) + 1);
+
+  function entry(person, info, detail) {
+    return `<li><strong>${esc(person.name)}</strong><span>${esc(info)}</span><span>${esc(detail)}</span></li>`;
+  }
+  function column(title, symbol, people, renderPerson) {
+    return `<article><h3>${icon(symbol)}${title}<b>${people.length}</b></h3>
+      <ul aria-label="${title}">${people.map(renderPerson).join("")}</ul>
+      <p ${people.length ? "hidden" : ""}>${people.length ? "No matches" : "None added yet"}</p></article>`;
+  }
+  const panels = [];
+  panels.push(column("Staff", "users", staff, m =>
+    entry(m, m.phone, countOf(proCounts.get(m.id), "PRO") + " / " + countOf(totals.get(m.id), "student"))));
+  panels.push(column("PROs", "user-check", pros, m => {
+    const owner = members.get(m.managerId);
+    return entry(m, m.phone, (owner ? "Staff: " + owner.name : "Under Admin") + " / " + countOf(totals.get(m.id), "student"));
+  }));
+  panels.push(column("Students", "graduation-cap", students, s => {
+    const pro = members.get(s.managerId);
+    const owner = pro ? "PRO: " + pro.name : s.managerId === me.id ? "Direct admission by Admin" : "Unassigned";
+    return entry(s, [s.admissionNumber, s.course, s.college].filter(Boolean).join(" / "),
+      [owner, s.admitted && date(s.admitted)].filter(Boolean).join(" / "));
+  }));
+  return `<section class="directory"><div class="directory-heading">
+    <h3>School directory</h3>
+    <input type="search" aria-label="Search directory" placeholder="Search by name or details">
+    </div><div class="people-columns">${panels.join("")}</div></section>`;
+}
+
+function searchDirectory(input) {
+  const query = input.value.trim().toLowerCase();
+  for (const list of input.closest(".directory").querySelectorAll("ul")) {
+    let visible = 0;
+    for (const item of list.children) {
+      item.hidden = !item.textContent.toLowerCase().includes(query);
+      if (!item.hidden) visible++;
+    }
+    list.nextElementSibling.hidden = visible > 0;
+  }
+}
+function adminSection(section) {
+  if (section === "Permissions") return permissionsPage();
+  if (section === "Announcements")
+    return '<article class="team-card">' + announcementPanel() + "</article>";
+
+  if (section === "Institutions") {
+    const groups = new Map();
+    for (const c of catalogue.colleges) {
+      if (!groups.has(c.university)) groups.set(c.university, []);
+      groups.get(c.university).push(c);
+    }
+    return btn("institution", "Add college", "plus", "", "primary") +
+      ([...groups].map(([university, colleges]) =>
+        '<article class="team-card"><h3>' + esc(university) + "</h3>" +
+        colleges.map(c => "<p>" + esc(c.college) +
+          (c.archived || c.universityArchived ? pill("Archived", false) : "") + "</p>").join("") +
+        "</article>").join("") || "<p>No colleges added yet.</p>");
+  }
+
+  const isStaff = section === "Staff";
+  const members = catalogue.team.filter(m => m.role === section.toLowerCase());
+  const heading = '<div class="directory-heading"><h3>' + members.length +
+    (isStaff ? " Staff" : " PROs") + "</h3>" +
+    btn("member", isStaff ? "Add staff" : "Add PRO", "user-plus", isStaff ? "" : state.me.id, "primary") + "</div>";
+  if (!members.length) return heading + "<p>No accounts added yet.</p>";
+  if (isStaff) return heading + staffCards(members);
+  const managers = new Map(catalogue.team.map(m => [m.id, m.name]));
+  return heading + members.map(m =>
+    '<article class="team-card"><strong>' + esc(m.name) + "</strong><p>" +
+    (m.managerId === state.me.id ? "Under Admin" : "Staff: " + esc(managers.get(m.managerId))) +
+    "</p>" + esc(m.phone) + btn("invite", "Send access link", "send", m.id, "tiny") +
+    "<details><summary>Students (" + catalogue.students.filter(s => s.managerId === m.id).length +
+    ")</summary>" + admissionRows(catalogue.students.filter(s => s.managerId === m.id)) +
+    "</details></article>").join("");
+}
+function permissionsPage() {
+  const roles = {
+    staff:{name:"Staff", scope:"Manages their own team of PROs.", levels:[
+      ["Full access","Add PROs, admit students, record fee payments, enter results and view their team's students.",["createPro","viewStudents","createStudent"]],
+      ["View only","See their team, students, fees and results, without adding anyone.",["viewStudents"]],
+      ["No student access","See only their assigned PROs.",[]]
+    ]},
+    pro:{name:"PRO", scope:"Handles their own admissions.", levels:[
+      ["Full access","Admit and view students, record their fee payments, enter results, and delete those who passed all examinations with no fees due.",["viewStudents","createStudent"]],
+      ["View only","See their students, fees and results, without admitting anyone.",["viewStudents"]],
+      ["No student access","Sign in only.",[]]
+    ]},
+    student:{name:"Student", scope:"Uses their own profile, fees and downloads.", levels:[
+      ["Full access","Update personal details and manage documents.",["editPersonal","manageDocuments"]],
+      ["View only","See their information, without changing details or documents.",[]]
+    ]}
+  };
+  const labels = {
+    createPro:"add PROs",
+    viewStudents:"view student list",
+    createStudent:"admit students",
+    editPersonal:"edit personal details",
+    manageDocuments:"manage documents"
+  };
+  return `<p>Choose one access level for each role. Changes apply to everyone with that role as soon as you save.</p>
+    <article class="team-card"><h3>Admin</h3><p>Full access to school records, payments and settings. This role is fixed.</p></article>
+    <div class="permission-grid">${Object.entries(roles).map(([role,{name,scope,levels}]) => {
+      const enabled = Object.keys(state.permissions[role]).filter(key => state.permissions[role][key]);
+      const matches = keys => keys.length === enabled.length && keys.every(key => enabled.includes(key));
+      // Combinations saved before access levels existed stay visible and unchanged.
+      const options = levels.some(level => matches(level[2])) ? levels :
+        [...levels, ["Custom (current)", "Can only: " + enabled.map(key => labels[key]).join(", ") + ".", enabled]];
+      return `<article><h3>${name}</h3><p>${scope}</p>
+        <form id="permissions-${role}" data-action="permissions">
+        ${hidden("role",role)}
+        <fieldset><legend>${name} access level</legend>
+        ${options.map(([title,detail,keys]) =>
+          `<label><input type="radio" name="level" value="${keys.join(",")}" ${matches(keys) ? "checked" : ""}><span><strong>${title}</strong><small>${detail}</small></span></label>`
+        ).join("")}</fieldset>
+        <button class="primary" type="submit">Save ${name} access</button>
+        </form></article>`;
+    }).join("")}</div>`;
 }

@@ -70,21 +70,6 @@ function fileList(s, kind) {
     .join("");
 }
 function downloads() {
-  const semesters = new Map(
-    rows("Results")
-      .filter((r) => r.student === state.me.id)
-      .map((r) => [r.semester || "Semester unassigned", r.id]),
-  );
-  const sheets = [...semesters]
-    .map(
-      ([term, id]) =>
-        '<a class="file-link" download href="/files/semester/' +
-        id +
-        '">' +
-        esc(term) +
-        " · PDF</a>",
-    )
-    .join(" ");
   popup(
     "Downloads",
     btn("ledger", "Payment receipts", "receipt", "", "quick") +
@@ -95,10 +80,7 @@ function downloads() {
             kind +
             "s</h4>" +
             (fileList(state.me, kind) ||
-              "<p>No college PDF published yet.</p>") +
-            (kind === "Marksheet" && sheets
-              ? "<p>Unofficial · Published results only</p>" + sheets
-              : ""),
+              "<p>No college PDF published yet.</p>"),
         )
         .join(""),
   );
@@ -238,7 +220,7 @@ function serviceAction(act, id) {
             ["Hall ticket", "Marksheet", "Certificate"],
             "Hall ticket",
           ) +
-          input("label", "Title including semester or exam").replace(
+          input("label", "Document title").replace(
             'maxlength="500"',
             'maxlength="100"',
           ) +
@@ -246,10 +228,7 @@ function serviceAction(act, id) {
             "documentFile",
             "application/pdf",
             "College PDF · Up to 5 MB",
-          ) +
-          (s.expired
-            ? "<p>This account has expired. The student cannot sign in.</p>"
-            : ""),
+          ),
         "issue",
         "Publish PDF",
       );

@@ -27,12 +27,8 @@ function completion(x, compact = false) {
     '"></progress>';
   const coordinator = missing.filter(
     (k) =>
-      ![
-        "Date of birth",
-        "Address",
-        "Past certificate",
-        "Masked Aadhaar",
-      ].includes(k),
+      !((admin || state.permissions.editPersonal) && ["Date of birth", "Address"].includes(k)) &&
+      !((admin || state.permissions.manageDocuments) && ["Past certificate", "Masked Aadhaar"].includes(k)),
   );
   const todo = missing.filter((k) => !coordinator.includes(k));
   return (
@@ -61,7 +57,7 @@ function completion(x, compact = false) {
         (coordinator.length
           ? "<p><b>Coordinator to add</b> · " + coordinator.join(", ") + "</p>"
           : "") +
-        (admin
+        (admin || !state.permissions.editPersonal
           ? ""
           : btn(
               "personal",
@@ -113,12 +109,12 @@ function documentsPanel(x) {
                       "link",
                     )
                   : "")
-              : btn("replaceDoc", "Replace", "refresh-cw", d.id, "link") +
+              : !state.permissions.manageDocuments ? "" : btn("replaceDoc", "Replace", "refresh-cw", d.id, "link") +
                 btn("deleteDoc", "Remove", "trash-2", d.id, "link")) +
             "</div></div>",
         )
         .join("") +
-      (!admin && (kind === "certificate" || !files.length)
+      (!admin && state.permissions.manageDocuments && (kind === "certificate" || !files.length)
         ? btn(
             "uploadDoc",
             kind === "aadhaar" ? "Upload masked Aadhaar" : "Add certificate",

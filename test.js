@@ -53,27 +53,27 @@ async function run() {
     );
   await p.goto(base);
   await p.waitForSelector("#school-intro", { state: "detached" });
-  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  await desktop.route("**/api/data", async route => {
-    await pending;
-    await route.continue();
-  });
-  await desktop.goto(base);
-  await desktop.waitForTimeout(1700);
-  assert.ok(await desktop.isVisible("#school-intro"));
-  release();
-  await desktop.waitForSelector("#school-intro", { state: "detached", timeout: 4000 });
-  assert.ok(await desktop.isVisible('[name="phone"]'));
-  await desktop.close();
   for (const options of [
+    { viewport: { width: 1280, height: 800 } },
+    { viewport: { width: 360, height: 800 } },
     { viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" },
     { viewport: { width: 360, height: 800 }, reducedMotion: "reduce" },
   ]) {
     const preview = await browser.newPage(options);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await preview.route("**/api/data", async route => {
+      await pending;
+      await route.continue();
+    });
     await preview.goto(base);
-    assert.equal(await preview.locator("#school-intro").count(), 0);
+    await preview.waitForTimeout(1700);
+    assert.ok(await preview.isVisible("#school-intro"));
+    if (options.reducedMotion)
+      assert.equal(await preview.evaluate(() => document.querySelector("#school-intro").getAnimations({ subtree: true }).length), 0);
+    release();
+    await preview.waitForSelector("#school-intro", { state: "detached", timeout: 4000 });
+    assert.ok(await preview.isVisible('[name="phone"]'));
     await preview.close();
   }
   await fill("phone", phone);
@@ -83,6 +83,10 @@ async function run() {
   await p.waitForSelector(".stats");
   await width();
   assert.equal(await p.locator(".tabs button").count(), 6);
+  assert.equal(await p.locator("nav [data-act=password], nav [data-act=logout]").count(), 0);
+  await click('[data-act="account"]');
+  assert.equal(await p.locator("dialog [data-act=password], dialog [data-act=logout]").count(), 2);
+  await click('dialog [data-act="close"]');
   assert.equal(await p.locator('.tabs svg[fill="currentColor"]').count(), 6);
   assert(
     await p
@@ -91,13 +95,21 @@ async function run() {
         buttons.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44),
       ),
   );
-  await click('[data-act="dataset"]');
+  await click('[data-act="account"]');
+  await click('dialog[open] [data-act="dataset"]');
   await width();
   assert.equal(await p.innerText(".metric strong"), "36");
   assert.equal(await p.innerText(".hero p"), "All dates");
   const firstDay = await p.evaluate(
     () => state.students.map((x) => x.admitted).sort()[0],
   );
+  await click('[data-act="periodPreset"][data-id="year"]');
+  assert.equal(await p.getAttribute('[data-act="periodPreset"][data-id="year"]', "aria-pressed"), "true");
+  await click('[data-act="resetPeriod"]');
+  await width();
+  await click(".period summary");
+  await width();
+  await fill("fromDate", "");
   await fill("toDate", firstDay);
   await click('[data-act="applyPeriod"]');
   assert.equal(await p.innerText(".metric strong"), "1");
@@ -119,8 +131,8 @@ async function run() {
   await checkHover(p, ".detail");
   await checkHover(p, ".metric");
   assert.equal(await p.locator("#universityFilter,#collegeFilter").count(), 0);
-  assert.equal(await p.innerText('.metric[data-scope="Expired"] strong'), "6");
-  assert.equal(await p.locator(".analysis").count(), 5);
+  assert.equal(await p.innerText('.metric[data-scope="Deletable"] strong'), "6");
+  assert.equal(await p.locator(".analysis").count(), 4);
   const overdue = await p.innerText('[data-scope="Overdue"] b');
   assert.equal(
     overdue,
@@ -147,10 +159,13 @@ async function run() {
   assert.equal(await p.locator(".detail").count(), 12);
   assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 0);
   await click('.tabs [data-id="Dashboard"]');
-  await click('[data-act="dataset"]');
-  await p.waitForSelector(".source:not(.sample)");
+  await click('[data-act="account"]');
+  await click('dialog[open] [data-act="dataset"]');
+  await p.waitForSelector(".hero h2:has-text('Admissions overview')");
   assert.equal(await p.innerText(".metric strong"), "0");
-  await p.hover('.tabs [data-id="Students"]');
+  assert.deepEqual(await p.locator(".tabs button span").allTextContents(),
+    ["Dashboard","Staff","PRO","Students","Fee Payments","Announcements"]);
+  await p.hover('.tabs [data-id="Staff"]');
   assert.equal(
     await p
       .locator("nav")
@@ -160,16 +175,23 @@ async function run() {
   await p.focus('.tabs [data-id="Dashboard"]');
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Enter");
-  await p.waitForSelector('.tabs [data-id="Students"][aria-current="page"]');
-  for (const tab of ["Students", "Fees", "Exams", "Dates", "Results"]) {
-    await click('.tabs [data-id="' + tab + '"]');
+  await p.waitForSelector('.tabs [data-id="Staff"][aria-current="page"]');
+  for (const tab of ["Staff", "PRO", "Students", "Fees", "Announcements", "Institutions", "Permissions"]) {
+    if (["Institutions", "Permissions"].includes(tab)) {
+      await click('[data-act="account"]');
+      await click('.admin-tools [data-id="' + tab + '"]');
+      await p.waitForSelector("dialog", { state: "hidden" });
+      assert.equal(await p.locator('.tabs [aria-current="page"]').count(), 0);
+    } else await click('.tabs [data-id="' + tab + '"]');
     assert.equal(
       await p.locator(".source,.institutions,.toolstrip").count(),
       0,
     );
   }
   await click('.tabs [data-id="Dashboard"]');
-  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 2);
+  assert.equal(await p.locator(".source,.institutions,.toolstrip").count(), 0);
+  await click('[data-act="account"]');
+  await click('.admin-tools [data-id="Institutions"]');
   await click('[data-act="institution"]');
   await fill("university", "Test University");
   await fill("college", "First College");
@@ -192,6 +214,7 @@ async function run() {
   }
   await upload();
   await fill("name", "Asha Reddy");
+  await fill("fatherName", "Ravi Reddy");
   await fill("phone", "9876543210");
   await fill("course", "Secondary");
   await fill("admissionNumber", "00123/A");
@@ -203,6 +226,7 @@ async function run() {
   await width();
   await click(".detail");
   await click('[data-act="modify"]');
+  assert.equal(await p.inputValue("[name=fatherName]"), "Ravi Reddy");
   assert.equal(await p.inputValue("[name=targetCollege]"), "First College");
   assert.equal(await p.inputValue("[name=admissionNumber]"), "00123/A");
   assert.equal(await p.inputValue("[name=batch]"), "2025–2028");
@@ -211,15 +235,17 @@ async function run() {
   await click('dialog[open] [data-act="close"]');
   await p.setViewportSize({ width: 1280, height: 800 });
   await click('main nav [data-id="Dashboard"]');
-  await click('[data-act="dataset"]');
+  await click('[data-act="account"]');
+  await click('dialog[open] [data-act="dataset"]');
   await width();
   await checkHover(p, ".detail");
   await checkHover(p, ".metric");
   await click('[data-scope="Certified"]');
   assert.equal(await p.locator(".detail").count(), 8);
   await click('.tabs [data-id="Dashboard"]');
-  await click('[data-act="dataset"]');
-  await p.waitForSelector(".source:not(.sample)");
+  await click('[data-act="account"]');
+  await click('dialog[open] [data-act="dataset"]');
+  await p.waitForSelector(".hero h2:has-text('Admissions overview')");
   await click('.metric[data-scope="Outstanding"]');
   await click(".chip");
   await width();
@@ -319,7 +345,7 @@ async function run() {
     maximum: 100,
     result: "Pending",
   };
-  await admin("save", record);
+  await admin("save", record, 400);
   await admin("save", {
     ...record,
     kind: "Fees",
@@ -334,53 +360,52 @@ async function run() {
     phone: "9876543211",
     course: "Secondary",
   });
-  await admin("save", {
-    ...record,
-    kind: "Dates",
-    student: 3,
-    title: "Private event",
-  });
-  await admin("save", {
-    ...record,
-    kind: "Dates",
-    student: 0,
-    title: "School day",
-  });
-  await admin("save", {
-    kind: "Dates",
-    collegeId: 1,
-    student: 0,
-    title: "First only",
-    date: "2030-01-01",
-  });
-  await admin("save", {
-    kind: "Dates",
-    collegeId: 2,
-    student: 0,
-    title: "Second only",
-    date: "2030-01-01",
-  });
+  await admin("save", {...record, kind:"Dates"}, 400);
   const d = await student("data");
   assert.equal(d.me.college, "First College");
   assert.equal(d.me.university, "Test University");
   assert(!d.colleges);
-  assert(d.records.some((r) => r.title === "First only"));
-  assert(!d.records.some((r) => r.title === "Second only"));
-  assert.equal(d.records.length, 4);
+  assert.deepEqual(d.records.map(x => x.kind), ["Fees"]);
   assert.equal(d.students.length, 1);
   assert.equal(d.me.balance, 40000);
   await student("announce", { collegeId: 1, title: "Test", body: "Test" }, 403);
   await admin("announce", { collegeId: 2, title: "Other", body: "Private" });
   await p.reload();
-  await p.click('[data-act="communications"]');
+  await p.click('.tabs [data-id="Announcements"]');
   await p.click('[data-act="compose"]');
-  await fill("targetUniversity", "Test University");
-  await fill("targetCollege", "First College");
+  await p.selectOption("#announce [name=collegeId]", "1");
   await p.fill("#announce [name=title]", "Orientation");
   await p.fill("#announce [name=body]", "Meet on campus");
+  const png = fs.readFileSync("public/logo.png");
+  const timetable = Buffer.from("%PDF-1.4\nTimetable\n%%EOF");
+  await p.setInputFiles("#announcementFiles", [
+    { name: "campus map.png", mimeType: "image/png", buffer: png },
+    { name: "timetable.pdf", mimeType: "application/pdf", buffer: timetable },
+  ]);
+  await width();
+  if (process.env.SHOT) await p.locator("dialog").screenshot({ path: process.env.SHOT + "-form.png" });
   await p.click("#announce .primary");
-  await p.waitForSelector('dialog .history-item:has-text("Orientation")');
-  await p.click('dialog [data-act="close"]');
+  await p.waitForSelector('main .history-item:has-text("Orientation")');
+  assert.equal(await p.locator("main .attachments a").count(), 2);
+  await width();
+  const post = { collegeId: 1, title: "Bad", body: "Bad" };
+  const plain = { name: "page.html", file: Buffer.from("<script>alert(1)</script> not allowed").toString("base64") };
+  const small = { name: "a.pdf", file: timetable.toString("base64") };
+  const big = { name: "big.pdf", file: Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(3e6), Buffer.from("%%EOF")]).toString("base64") };
+  for (const files of [[plain], Array(6).fill(small), [big, big], "x"])
+    await admin("announce", { ...post, files }, 400);
+  await admin("announce", { collegeId: 2, title: "Elsewhere", body: "Private", files: [small] });
+  const attached = (await student("inbox")).attachments;
+  assert.deepEqual(attached.map((f) => f.name), ["campus map.png", "timetable.pdf"]);
+  const fileUrl = (id) => base + "/files/announcement/" + id;
+  const opened = await s.request.get(fileUrl(attached[0].id));
+  assert.equal(opened.headers()["content-type"], "image/png");
+  assert((await opened.body()).equals(png));
+  assert((await (await s.request.get(fileUrl(attached[1].id))).body()).equals(timetable));
+  assert.equal((await s.request.get(fileUrl(attached[1].id + 1))).status(), 404);
+  assert.equal((await p.request.get(fileUrl(attached[1].id + 1))).status(), 200);
+  assert.equal((await fetch(fileUrl(attached[0].id))).status, 401);
+  await click('.tabs [data-id="Dashboard"]');
   const news = (await student("inbox")).notices;
   assert.equal(news.length, 1);
   assert.equal(news[0].title, "Orientation");
@@ -442,6 +467,9 @@ async function run() {
   await s.tap(".bell");
   await s.tap('[data-act="readOne"]');
   await s.waitForSelector("dialog .notice:not(.unread)");
+  assert.equal(await s.locator("dialog .attachments a").count(), 2);
+  await s.waitForFunction(() => document.querySelector("dialog .attachments img").naturalWidth > 0);
+  if (process.env.SHOT) await s.locator("dialog").screenshot({ path: process.env.SHOT + "-inbox.png" });
   assert.ok((await student("inbox")).notices[0].seen);
   await s.tap('dialog [data-act="close"]');
   await s.tap('[data-act="tracking"]');
@@ -476,7 +504,11 @@ async function run() {
   await checkHover(s, ".detail");
   await checkHover(s, ".metric");
   await s.tap('.tabs [data-id="Profile"]');
-  for (const value of ["00123/A", "2025–2028", "MPC"])
+  const profileField = (label) =>
+    s.locator(".field").filter({ hasText: label }).locator("b").innerText();
+  assert.equal(await profileField("Admission year"), details.admitted.slice(0, 4));
+  assert.doesNotMatch(await s.innerText("main"), /Exam result/);
+  for (const value of ["Ravi Reddy", "Mobile number", "First College", "Test University", "Fee balance", "00123/A", "2025–2028", "MPC"])
     assert((await s.innerText(".content")).includes(value));
   await s.click('[data-act="personal"]');
   await s.tap("[data-calendar]");
@@ -577,14 +609,7 @@ async function run() {
     (await s.request.get(base + "/document/" + card.id)).status(),
     404,
   );
-  await s.tap('.tabs [data-id="Exams"]');
-  await s.click(".updates summary");
-  assert.match(await s.innerText(".updates"), /First College/);
-  assert.doesNotMatch(await s.innerText(".updates"), /Another University/);
-  await s.tap('.tabs [data-id="Results"]');
-  await s.click(".updates summary");
-  assert.match(await s.innerText(".updates"), /Passed/);
-  assert.equal(await s.locator("#list .record").count(), 0);
+  assert.deepEqual(await s.locator(".tabs button span").allTextContents(), ["Dashboard","Fee details","My profile"]);
   await s.tap('.tabs [data-id="Dashboard"]');
   await s.click('[data-act="notices"]');
   await s.click("dialog[open] .detail");
@@ -595,7 +620,7 @@ async function run() {
   await s.tap('.tabs [data-id="Dashboard"]');
   const fee = {
     ...record,
-    id: 2,
+    id: 1,
     kind: "Fees",
     title: "Exam fee",
     total: 500,
@@ -603,46 +628,28 @@ async function run() {
   };
   await admin("save", fee);
   await s.reload();
-  await s.waitForSelector(".alert");
-  assert.doesNotMatch(await s.innerText(".alert"), /Exam fee/);
-  await admin("save", { ...details, certificate: "2026-01-01" });
-  assert.equal((await student("data")).me.expired, 0);
-  await admin("save", {
-    ...record,
-    id: 1,
-    semester: "Semester 1",
-    result: "Failed",
-    marks: 15,
-  });
-  const sheet = await s.request.get(base + "/files/semester/1");
-  await s.reload();
-  await s.tap('.tabs [data-id="Results"]');
-  await s.waitForSelector(".academic-chart details");
-  assert.match(await s.innerText(".academic-chart"), /15%/);
-  await s.click(".academic-chart button");
-  await s.waitForSelector("dialog[open]");
-  await s.click('dialog [data-act="close"]');
-  assert.equal(sheet.status(), 200);
-  assert.equal((await sheet.body()).subarray(0, 5).toString(), "%PDF-");
-  await student("data");
+  await s.waitForSelector(".stats");
+  assert.doesNotMatch(await s.innerText("main"), /Exam fee/);
+  assert.notEqual((await s.request.get(base + "/files/semester/1")).status(), 200);
   await admin("save", { ...fee, paid: 200 });
-  await admin("save", { ...record, id: 1, result: "Passed", marks: 80 });
+  await admin("save", { ...details, certificate: "2026-01-01" });
+  assert.equal((await student("data")).me.deletable, 0);
   await student("data");
   await admin("save", { ...details, certificate: "" });
   await admin("save", fee);
   await student("data");
+  // Passing with cleared fees never locks or removes the account by itself.
   await admin("save", { ...details, certificate: "2026-01-01" });
-  await student("data", {}, 401);
-  await student("login", credentials, 400);
-  assert.equal(
-    (await admin("data")).students.find((x) => x.id === 2).expired,
-    1,
-  );
+  assert.equal((await student("data")).me.deletable, 0);
+  await admin("save", { ...details, certificate: "2026-01-01", examsPassed: "1" });
+  assert.equal((await student("data")).me.deletable, 1);
+  await student("login", credentials);
+  await student("delete", { kind: "Students", id: 2 }, 403);
   await admin("delete", { kind: "Students", id: 2 });
-  assert.equal((await admin("data")).records.length, 4);
+  assert.equal((await admin("data")).records.length, 0);
   assert.equal((await admin("data")).documents.length, 0);
-  await click('main nav [data-id="Results"]');
-  assert.equal(await p.locator(".updates").count(), 0);
+  await click('main nav [data-id="Dashboard"]');
+  assert.doesNotMatch(await p.innerText("main"), /Exam timetable|Important dates|Results/i);
   await width();
   assert.deepEqual(errors, []);
   console.log(

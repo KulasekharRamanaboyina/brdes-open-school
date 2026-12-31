@@ -1,7 +1,3 @@
-function countdown(x) {
-  const n = (Date.parse(x.date) - Date.parse(today())) / 86400000;
-  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n + " days left";
-}
 function bell() {
   const count = state.notices.filter((n) => !n.seen).length;
   return (
@@ -23,8 +19,10 @@ function channelInfo() {
   );
 }
 function communications() {
-  popup(
-    "College announcements",
+  popup("College announcements", announcementPanel());
+}
+function announcementPanel() {
+  return (
     btn("compose", "New announcement", "megaphone", "", "primary wide") +
       channelInfo() +
       state.deliveryStats
@@ -51,21 +49,50 @@ function communications() {
             serviceDate(n.created) +
             "</p><p>" +
             esc(n.body) +
-            "</p><strong>" +
+            "</p>" +
+            attachmentList(n.id) +
+            "<strong>" +
             n.readers +
             " of " +
             n.recipients +
             " read</strong></div>",
         )
-        .join(""),
+        .join("")
   );
 }
+function attachmentList(announcement) {
+  const files = announcement ? state.attachments.filter((f) => f.announcement === announcement) : [];
+  return files.length ? '<div class="attachments">' + files.map((f) => {
+    const url = "/files/announcement/" + f.id;
+    return '<a href="' + url + '" download="' + esc(f.name) + '">' +
+      (f.mime === "application/pdf" ? icon("file-text") : '<img loading="lazy" src="' + url + '" alt="">') +
+      "<span>" + esc(f.name) + "</span></a>";
+  }).join("") + "</div>" : "";
+}
+async function readAttachments(list) {
+  const files = [...list];
+  if (files.length > 5) throw Error("Attach up to 5 files.");
+  if (files.reduce((sum, f) => sum + f.size, 0) > 5 * 1024 * 1024)
+    throw Error("Attachments can total up to 5 MB.");
+  return Promise.all(files.map(async (f) => ({ name: f.name, file: await readDocument(f) })));
+}
 function compose() {
+  const colleges = catalogue.colleges.filter((c) => !c.archived && !c.universityArchived);
+  if (!colleges.length) return institutionDialog();
   popup(
     "New announcement",
-    placementFields() +
+    '<label>Choose institution<select required name="collegeId">' +
+      choices([["", "Select institution"], ...colleges.map((c) => [c.id, c.university + " / " + c.college])], collegeFilter) +
+      "</select></label>" +
       input("title", "Title").replace('maxlength="500"', 'maxlength="100"') +
-      '<label>Message<textarea required name="body" maxlength="500" rows="5"></textarea></label><p>Publishes to eligible students at this college, including their enabled reminder channels.</p>',
+      '<label>Message<textarea required name="body" maxlength="500" rows="5"></textarea></label><div class="field-title">Attach files (optional)</div>' +
+      filePicker(
+        "announcementFiles",
+        "application/pdf,image/jpeg,image/png",
+        "PDF, JPEG or PNG · Up to 5 files, 5 MB in total",
+        true,
+      ) +
+      '<p>Publishes to eligible students at this institution, including their enabled reminder channels.</p>',
     "announce",
     "Publish announcement",
   );
@@ -120,7 +147,10 @@ async function showNotices(act = "notices", id) {
         esc(n.title) +
         "</b><p>" +
         esc(n.body) +
-        '</p><div class="line">' +
+        "</p>" +
+        attachmentList(n.announcement) +
+        (n.receipt ? receiptFile(n.receipt) : "") +
+        '<div class="line">' +
         serviceDate(n.created) +
         (n.seen
           ? " · Read"
@@ -132,10 +162,6 @@ async function showNotices(act = "notices", id) {
     rows("Fees")
       .filter((x) => x.total > x.paid)
       .map((x) => row("Fees", x, true))
-      .join("") +
-    future("Exams")
-      .filter((x) => x.result === "Pending")
-      .map((x) => row("Exams", x, true))
       .join("");
   popup(
     "Notifications",

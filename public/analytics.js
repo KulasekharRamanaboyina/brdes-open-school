@@ -67,43 +67,15 @@ function sampleSchool(me) {
       dob: day(-6500 - i * 37),
       certificate,
       balance: total - paid,
-      expired: Number(!!certificate && paid === total),
+      examsPassed: Number(completed),
+      deletable: Number(completed && paid === total),
     });
     add(id, "Fees", "Tuition", i % 3 === 0 ? 12 : -10 - i, {
       total,
       paid,
       details: "Annual tuition fee",
     });
-    const subjects = ["English", "Mathematics", "Science", "Social studies"];
-    if (i % 3 === 1)
-      subjects.splice(1, 3, "History", "Economics", "Political science");
-    if (i % 3 === 2) subjects.splice(2, 2, "Physics", "Chemistry");
-    subjects.forEach((title, j) => {
-      const pending = !completed && j === 3 && i % 5 !== 0;
-      const marks = pending
-        ? 0
-        : completed
-          ? 60 + ((i * 7 + j * 13) % 38)
-          : 25 + ((i * 17 + j * 11) % 74);
-      add(id, "Exams", title, pending ? 4 + (i % 4) : -70 + j * 8, {
-        time: i % 2 ? "10:00" : "14:00",
-        details: "Hall " + ((i % 3) + 1),
-        marks,
-        maximum: 100,
-        result: pending ? "Pending" : marks >= 35 ? "Passed" : "Failed",
-      });
-    });
   }
-  [
-    "Assignment submission",
-    "Practical orientation",
-    "Hall ticket release",
-    "Counselling day",
-  ].forEach((title, i) =>
-    add(null, "Dates", title, 2 + i * 7, {
-      details: "Admissions office · 10 am",
-    }),
-  );
   records.sort((a, b) => a.date.localeCompare(b.date));
   const payments = records
     .filter((x) => x.kind === "Fees" && x.paid > 0)
@@ -131,14 +103,36 @@ function periodLabel() {
   if (rangeTo) return "Through " + date(rangeTo);
   return "All dates";
 }
+function periodPresets() {
+  const now = today(), year = +now.slice(0, 4), month = +now.slice(5, 7);
+  const quarter = new Date(Date.UTC(year, month - 3, 1)).toISOString().slice(0, 10);
+  return [
+    ["month", "This month", now.slice(0, 8) + "01"],
+    ["quarter", "3 months", quarter],
+    ["year", "This year", year + "-01-01"],
+  ];
+}
+function presetPeriod(id) {
+  rangeFrom = periodPresets().find((x) => x[0] === id)[2];
+  rangeTo = today();
+  content();
+}
 function periodControls() {
+  const current = !rangeFrom && !rangeTo
+    ? "all"
+    : periodPresets().find((x) => x[2] === rangeFrom && rangeTo === today())?.[0] || "custom";
+  const chip = (act, label, id, key) =>
+    '<button type="button" data-act="' + act + '" data-id="' + id + '" aria-pressed="' + (current === key) + '">' + label + "</button>";
   return (
-    '<section class="period" aria-label="Dashboard dates">' +
+    '<section class="period" aria-label="Dashboard dates"><div class="presets">' +
+    chip("resetPeriod", "All dates", "", "all") +
+    periodPresets().map(([key, label]) => chip("periodPreset", label, key, key)).join("") +
+    "</div><details " + (current === "custom" ? "open" : "") + "><summary>" + icon("calendar-range") +
+    'Custom dates</summary><div class="custom-dates">' +
     input("fromDate", "From date", "date", rangeFrom, true) +
     input("toDate", "To date", "date", rangeTo, true) +
     btn("applyPeriod", "Apply", "check", "", "primary") +
-    btn("resetPeriod", "All dates", "rotate-ccw", "", "link") +
-    "</section>"
+    "</div></details></section>"
   );
 }
 function applyPeriod(clear) {
@@ -162,14 +156,11 @@ function dashboardPayments() {
       ((!universityFilter && !collegeFilter) || person(x.student)),
   );
 }
-function analytics(students, fees, exams) {
+function analytics(students, fees) {
   const sum = (fn) => fees.reduce((n, x) => n + fn(x), 0);
   const billed = sum((x) => x.total),
     paid = sum((x) => x.paid);
   const overdue = sum((x) => (x.date < today() ? x.total - x.paid : 0));
-  const passed = exams.filter((x) => x.result === "Passed").length;
-  const failed = exams.filter((x) => x.result === "Failed").length;
-  const graded = passed + failed;
   const percent = (n, total) => (total ? Math.round((n / total) * 100) : 0);
   const ring = (n, total, caption) =>
     `<div class="ring" style="--amount:${percent(n, total)}%"><strong>${total ? percent(n, total) + "%" : "—"}</strong><span>${caption}</span></div>`;
@@ -187,12 +178,6 @@ function analytics(students, fees, exams) {
  ${drill("Fees", "Outstanding", "Balance", money(billed - paid))}
  ${drill("Fees", "Overdue", "Of which overdue", money(overdue))}
  </div></div></article>
- <article class="analysis exams"><h3>Exam performance</h3><p>Pass rate across ${graded} graded exams</p>
- <div class="chart">${ring(passed, graded, "passed")}<div>
- ${drill("Exams", "Passed", "Passed", passed)}
- ${drill("Exams", "Failed", "Failed", failed)}
- ${drill("Exams", "Pending", "Pending", exams.length - graded)}
- </div></div></article>
  <article class="analysis"><h3>Enrolment by course</h3>${
    [...courses]
      .sort((a, b) => b[1] - a[1])
@@ -206,16 +191,7 @@ function analytics(students, fees, exams) {
  ${drill("Students", "Active", "Active accounts", students.filter((x) => lifeOf(x) === "Active").length)}
  ${drill("Students", "Dues", "Students with dues", students.filter((x) => x.balance > 0).length)}
  ${drill("Students", "Certified", "Certificates received", issued)}
- ${drill("Students", "Awaiting certificate", "Passed all exams, awaiting certificate", students.filter((x) => awaitingCertificate(x, rows("Exams"))).length)}
  </article>`;
-}
-function awaitingCertificate(student, exams) {
-  const own = exams.filter((x) => x.student === student.id);
-  return (
-    !student.certificate &&
-    own.length > 0 &&
-    own.every((x) => x.result === "Passed")
-  );
 }
 function matchesScope(x) {
   if (!scope) return true;
@@ -224,104 +200,18 @@ function matchesScope(x) {
   switch (scope) {
     case "Active":
       return lifeOf(x) === "Active";
-    case "Backlog":
-      return x.backlog;
-    case "Expired":
-      return x.expired;
+    case "Deletable":
+      return x.deletable;
     case "Dues":
       return x.balance > 0;
     case "Certified":
       return !!x.certificate;
-    case "Awaiting certificate":
-      return awaitingCertificate(x, rows("Exams"));
     case "Overdue":
       return x.total > x.paid && x.date < today();
     case "Outstanding":
       return x.total > x.paid;
     case "Collected":
       return x.paid > 0;
-    case "Upcoming":
-      return x.date >= today();
-    default:
-      return x.result === scope;
+    default: return false;
   }
-}
-
-function academicGraph(records) {
-  const results = records.filter(
-    (x) =>
-      x.maximum > 0 &&
-      x.marks != null &&
-      ["Passed", "Failed"].includes(x.result),
-  );
-  const title = "<h3>Academic performance</h3>";
-  if (!results.length)
-    return (
-      '<article class="academic-chart">' +
-      title +
-      "<p>Your graph will appear when marks are published.</p></article>"
-    );
-  const groups = new Map();
-  for (const x of results) {
-    const semester = x.semester || "Unassigned semester";
-    if (!groups.has(semester)) groups.set(semester, []);
-    groups.get(semester).push(x);
-  }
-  function score(rows) {
-    const earned = rows.reduce((n, x) => n + Number(x.marks), 0),
-      maximum = rows.reduce((n, x) => n + Number(x.maximum), 0);
-    const pct = Math.round((earned / maximum) * 1000) / 10;
-    return { pct, earned, maximum };
-  }
-  function bar(label, rows, failed = false) {
-    const { pct, earned, maximum } = score(rows);
-    return (
-      '<span class="grade-label"><span>' +
-      esc(label) +
-      "</span><b>" +
-      pct +
-      '%</b></span><span class="grade-track"><span class="' +
-      (failed ? "grade-low" : "grade-fill") +
-      '" style="width:' +
-      Math.min(100, Math.max(0, pct)) +
-      '%"></span></span><span class="grade-caption">' +
-      earned +
-      " / " +
-      maximum +
-      " marks</span>"
-    );
-  }
-  return (
-    '<article class="academic-chart">' +
-    title +
-    "<p>Overall " +
-    score(results).pct +
-    "% &middot; " +
-    results.filter((x) => x.result === "Passed").length +
-    " of " +
-    results.length +
-    " passed</p><p>Expand a semester for subject scores.</p>" +
-    [...groups]
-      .map(
-        ([term, items], i) =>
-          "<details " +
-          (i === groups.size - 1 ? "open" : "") +
-          "><summary>" +
-          bar(term, items) +
-          "</summary>" +
-          items
-            .map(
-              (x) =>
-                '<button type="button" data-act="detail" data-kind="Results" data-id="' +
-                x.id +
-                '">' +
-                bar(x.title + " · " + x.result, [x], x.result === "Failed") +
-                "</button>",
-            )
-            .join("") +
-          "</details>",
-      )
-      .join("") +
-    "</article>"
-  );
 }

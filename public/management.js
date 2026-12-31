@@ -1,11 +1,14 @@
 function lifeOf(s) {
-  return s.expired ? "Expired" : s.life || "Active";
+  return s.life || "Active";
 }
-function toolbar() {
-  if (!admin || state.sample) return "";
+function adminTools() {
+  if (state.sample) return btn("dataset", "Back to live", "undo-2");
   const items = [
-    ["institution", "Add college", "plus"],
+    ["nav", "Institutions", "landmark", "Institutions"],
+    ["nav", "Roles & Permissions", "shield-check", "Permissions"],
+    ["dataset", "Sample data", "chart-pie"],
     ["bulk", "Import", "file-up"],
+    ["resultImport", "Import results", "clipboard-list"],
     ["academics", "Academics", "book-open"],
     ["reports", "Reports", "chart-column"],
     ["reviews", "Reviews", "files"],
@@ -17,11 +20,10 @@ function toolbar() {
       "messages-square",
     ],
     ["logs", "Activity", "history"],
-    ["communications", "Announcements", "megaphone"],
   ];
   return (
-    '<div class="toolstrip">' +
-    items.map(([a, label, i]) => btn(a, label, i)).join("") +
+    '<div class="admin-tools"><h3>Admin tools</h3>' +
+    items.map(([a, label, i, id]) => btn(a, label, i, id)).join("") +
     "</div>"
   );
 }
@@ -73,8 +75,7 @@ function managerRow(title, key, archived) {
   );
 }
 function academics() {
-  const pending = state.records.filter((x) => x.kind === "Exams" && x.backlog);
-  const html = ["Semester", "Subject", "Batch"]
+  const html = ["Batch"]
     .map(
       (k) =>
         '<section class="directory"><div class="line"><h3>' +
@@ -92,13 +93,6 @@ function academics() {
   popup(
     "Academic management",
     "<p>Names apply across colleges. Archived entries remain on past records.</p>" +
-      btn(
-        "backlogs",
-        "Open backlogs (" + pending.length + ")",
-        "book-open",
-        "",
-        "quick",
-      ) +
       html,
   );
 }
@@ -149,7 +143,7 @@ function ledger(period = false) {
           "</b></div><p>" +
           esc(x.title || "Payment") +
           " · " +
-          esc(x.method) +
+          esc([x.method, x.reference].filter(Boolean).join(" · ")) +
           " · " +
           (x.paidOn ? date(x.paidOn) : "Undated") +
           "</p>" +
@@ -161,13 +155,7 @@ function ledger(period = false) {
 }
 function receiptLink(p) {
   return p.id && p.paidOn && p.amount > 0
-    ? '<a class="file-link" download href="/files/receipt/' +
-        p.id +
-        '">' +
-        icon("download") +
-        "Download receipt · PDF #" +
-        p.id +
-        "</a>"
+    ? receiptFile(p.receipt || p.id) + proofLink(p)
     : "";
 }
 function paymentHistory(fee) {
@@ -193,33 +181,7 @@ function paymentHistory(fee) {
       .join("") || "<p>No payments recorded.</p>")
   );
 }
-function examHistory(x) {
-  return (
-    "<p>" +
-    esc(x.semester || "Semester unassigned") +
-    (x.backlog ? " · Backlog" : "") +
-    "</p>" +
-    (state.attempts || [])
-      .filter((t) => t.exam === x.id)
-      .map(
-        (t) =>
-          "<p>Previous attempt · " +
-          date(t.date) +
-          " · " +
-          t.marks +
-          "/" +
-          t.maximum +
-          " · " +
-          esc(t.result) +
-          "</p>",
-      )
-      .join("") +
-    (admin && !state.sample && x.result === "Failed"
-      ? btn("retake", "Schedule retake", "calendar-plus", x.id, "quick")
-      : "")
-  );
-}
-function metrics(students, tx, exams) {
+function metrics(students, tx) {
   const trends = new Map();
   function group(d) {
     const m = d?.slice(0, 7) || "Undated";
@@ -235,7 +197,7 @@ function metrics(students, tx, exams) {
     .map(
       (x) =>
         '<div class="month-row"><b>' +
-        x.m +
+        (x.m === "Undated" ? x.m : new Date(x.m + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" })) +
         "</b><div>" +
         x.count +
         ' joined<progress max="' +
@@ -268,7 +230,7 @@ function showReports() {
     rangeTo;
   popup(
     "Download reports",
-    "<p>Includes monthly trends, students, transactions and exams.</p><p>" +
+    "<p>Includes monthly trends, students and transactions.</p><p>" +
       periodLabel() +
       '</p><a class="file-link" download href="/files/xlsx/' +
       params +
@@ -408,13 +370,6 @@ async function managementAction(act, id) {
       );
       break;
     }
-    case "backlogs":
-      page = "Exams";
-      filter = "";
-      scope = "Backlog";
-      render();
-      scrollTo(0, 0);
-      break;
     case "plan": {
       popup(
         "Monthly instalments",
@@ -467,17 +422,6 @@ async function managementAction(act, id) {
       );
       break;
     }
-    case "retake":
-      popup(
-        "Schedule retake",
-        hidden("id", id) +
-          input("date", "Exam date", "date") +
-          input("time", "Start time", "time") +
-          input("details", "Venue", "text", "", true),
-        "retake",
-        "Schedule",
-      );
-      break;
     case "review": {
       const d = state.documents.find((d) => d.id === +id);
       popup(
@@ -519,7 +463,7 @@ async function managementAction(act, id) {
             s.life,
           ) +
           input("reason", "Reason", "text", "", true) +
-          "<p>Suspended and discontinued students lose access immediately. Completed students retain access until automatic expiry.</p>",
+          "<p>Suspended and discontinued students lose access immediately. Completed students keep access. Accounts are never removed automatically.</p>",
         "lifecycle",
         "Update status",
       );
