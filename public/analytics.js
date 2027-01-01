@@ -112,7 +112,10 @@ function periodPresets() {
     ["year", "This year", year + "-01-01"],
   ];
 }
+// In January this month and this year start on the same day, so remember which was chosen.
+let chosenPreset = "";
 function presetPeriod(id) {
+  chosenPreset = id;
   rangeFrom = periodPresets().find((x) => x[0] === id)[2];
   rangeTo = today();
   content();
@@ -120,7 +123,8 @@ function presetPeriod(id) {
 function periodControls() {
   const current = !rangeFrom && !rangeTo
     ? "all"
-    : periodPresets().find((x) => x[2] === rangeFrom && rangeTo === today())?.[0] || "custom";
+    : rangeTo !== today() ? "custom"
+      : (periodPresets().filter((x) => x[2] === rangeFrom).sort((a, b) => (b[0] === chosenPreset) - (a[0] === chosenPreset))[0]?.[0] || "custom");
   const chip = (act, label, id, key) =>
     '<button type="button" data-act="' + act + '" data-id="' + id + '" aria-pressed="' + (current === key) + '">' + label + "</button>";
   return (

@@ -103,8 +103,13 @@ async function run() {
   const firstDay = await p.evaluate(
     () => state.students.map((x) => x.admitted).sort()[0],
   );
-  await click('[data-act="periodPreset"][data-id="year"]');
-  assert.equal(await p.getAttribute('[data-act="periodPreset"][data-id="year"]', "aria-pressed"), "true");
+  for (const preset of ["month", "year"]) {
+    await click('[data-act="periodPreset"][data-id="' + preset + '"]');
+    assert.deepEqual(
+      await p.locator('.presets [aria-pressed="true"]').evaluateAll((list) => list.map((x) => x.dataset.id)),
+      [preset],
+    );
+  }
   await click('[data-act="resetPeriod"]');
   await width();
   await click(".period summary");
