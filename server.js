@@ -25,9 +25,11 @@ CREATE INDEX IF NOT EXISTS document_owner ON documents(student);
 CREATE UNIQUE INDEX IF NOT EXISTS one_aadhaar ON documents(student) WHERE kind='aadhaar';
 CREATE TABLE IF NOT EXISTS photos(user INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,version TEXT NOT NULL,image BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT,student INTEGER REFERENCES users ON DELETE CASCADE,kind TEXT,title TEXT,date TEXT,details TEXT,total INTEGER,paid INTEGER,time TEXT,result TEXT,marks INTEGER,maximum INTEGER);
+CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY AUTOINCREMENT,student INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,examination TEXT NOT NULL COLLATE NOCASE,subject TEXT NOT NULL COLLATE NOCASE,marks REAL,maximum REAL,result TEXT NOT NULL,updated INTEGER,actor INTEGER,UNIQUE(student,examination,subject));
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,user INTEGER REFERENCES users ON DELETE CASCADE,until INTEGER);
 CREATE TABLE IF NOT EXISTS resets(key TEXT PRIMARY KEY,user INTEGER UNIQUE REFERENCES users ON DELETE CASCADE,until INTEGER);
 CREATE TABLE IF NOT EXISTS colleges(id INTEGER PRIMARY KEY, university TEXT NOT NULL COLLATE NOCASE,college TEXT NOT NULL COLLATE NOCASE, UNIQUE(university,college));
+CREATE TABLE IF NOT EXISTS role_permissions(role TEXT PRIMARY KEY, settings TEXT NOT NULL);
 BEGIN IMMEDIATE;
 `);
 for (const table of ["users", "records"]) {
@@ -41,12 +43,18 @@ for (const table of ["users", "records"]) {
     );
 }
 const userColumns = new Set(all("PRAGMA table_info(users)").map((c) => c.name));
-for (const column of ["admissionNumber", "batch", "studyGroup"]) {
+for (const column of ["admissionNumber", "batch", "studyGroup", "fatherName"]) {
   if (!userColumns.has(column))
     db.exec("ALTER TABLE users ADD COLUMN " + column + " TEXT");
 }
+if (!userColumns.has("managerId"))
+  db.exec("ALTER TABLE users ADD COLUMN managerId INTEGER REFERENCES users(id)");
+if (!userColumns.has("examsPassed"))
+  db.exec("ALTER TABLE users ADD COLUMN examsPassed INTEGER NOT NULL DEFAULT 0");
+db.exec("CREATE INDEX IF NOT EXISTS users_manager ON users(managerId)");
 const { install, today, validDate } = require("./operations");
 const ops = install({ db, run, all, one, check, mobile });
+const results = require("./results")({ db, one, all, run, check, ops });
 const services = require("./services")({
   db,
   one,
@@ -59,13 +67,13 @@ const services = require("./services")({
 db.exec(`
 UPDATE users SET name='Admissions Coordinator' WHERE role='admin' AND name='School Admin';
 DROP VIEW IF EXISTS profiles;
-CREATE VIEW profiles AS SELECT (SELECT version FROM photos WHERE user=u.id) photoVersion,id,name,email,role,life,admitted,course,admissionNumber,batch,studyGroup,phone,dob,address,certificate,collegeId,
+CREATE VIEW profiles AS SELECT (SELECT version FROM photos WHERE user=u.id) photoVersion,id,managerId,name,email,role,life,admitted,course,admissionNumber,batch,studyGroup,fatherName,phone,dob,address,certificate,examsPassed,collegeId,
 (SELECT university FROM colleges WHERE id=u.collegeId) university,
 (SELECT college FROM colleges WHERE id=u.collegeId) college,
 (coalesce((SELECT sum(total-paid) FROM records WHERE student=u.id AND kind='Fees'),0)) AS balance,
-(certificate<>'' AND EXISTS(SELECT 1 FROM records WHERE student=u.id AND kind='Exams')
-AND NOT EXISTS(SELECT 1 FROM records WHERE student=u.id AND kind='Exams' AND result!='Passed')
-AND NOT EXISTS(SELECT 1 FROM records WHERE student=u.id AND kind='Fees' AND total>paid)) AS expired FROM users u;
+(role='student' AND examsPassed=1
+AND NOT EXISTS(SELECT 1 FROM results WHERE student=u.id AND result<>'Passed')
+AND NOT EXISTS(SELECT 1 FROM records WHERE student=u.id AND kind='Fees' AND total>paid)) AS deletable FROM users u;
 COMMIT;
 `);
 function mobile(value) {
@@ -77,6 +85,22 @@ function mobile(value) {
     "Enter a valid 10-digit Indian mobile number.",
   );
   return digits;
+}
+const permissionKeys = {
+  staff: ["createPro", "viewStudents", "createStudent"],
+  pro: ["viewStudents", "createStudent"],
+  student: ["editPersonal", "manageDocuments"],
+};
+function rolePermissions(role) {
+  const row = one("SELECT settings FROM role_permissions WHERE role=?", role);
+  const saved = row ? JSON.parse(row.settings) : {};
+  return Object.fromEntries(permissionKeys[role].map(key => [key, saved[key] ?? true]));
+}
+function canEditResults(user) {
+  if (user.role === "admin") return true;
+  if (!["staff", "pro"].includes(user.role)) return false;
+  const allowed = rolePermissions(user.role);
+  return allowed.viewStudents && allowed.createStudent;
 }
 const boot = env.BOOT || "private/admin.txt";
 const existing = one("SELECT * FROM users WHERE role='admin'");
@@ -173,6 +197,11 @@ const notices = require("./notifications")({
   check,
   today,
   persist:cloud?.commit,
+  fileType,
+  sealDocument,
+});
+const payments = require("./payments")({
+  db, one, all, run, check, ops, notices, fileType, sealDocument,
 });
 if(!cloud){
 notices.tick();
@@ -192,7 +221,7 @@ app.get("/files/:type/:id", managed(async (q,r)=>{
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
   const user = one(
-    "SELECT p.* FROM profiles p JOIN sessions s ON s.user=p.id WHERE s.key=? AND until>? AND expired=0 AND life NOT IN ('Suspended','Discontinued')",
+    "SELECT p.* FROM profiles p JOIN sessions s ON s.user=p.id WHERE s.key=? AND until>? AND life NOT IN ('Suspended','Discontinued')",
     key,
     Date.now(),
   );
@@ -207,11 +236,30 @@ app.get("/files/:type/:id", managed(async (q,r)=>{
     if (!d) return r.sendStatus(404);
     return r.attachment(d.kind + "-" + d.id + ".pdf").send(openDocument(d));
   }
-  return require("./reports").download({ q, r, user, one, all, check, ops, persist:cloud?.commit });
+  if (q.params.type === "announcement") {
+    const d = notices.attachment(user, Number(q.params.id));
+    if (!d) return r.sendStatus(404);
+    r.set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+    return r.attachment(d.name).type(d.mime).send(openDocument(d));
+  }
+  if (q.params.type === "results") {
+    if (!canEditResults(user)) return r.sendStatus(403);
+    return results.template(r, user, Number(q.params.id));
+  }
+  const canView = user.role === "admin" || (["staff", "pro"].includes(user.role) && rolePermissions(user.role).viewStudents);
+  if (q.params.type === "proof") {
+    const d = payments.proof(user, Number(q.params.id), canView);
+    if (!d) return r.sendStatus(404);
+    r.set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+    const ext = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png" }[d.mime];
+    return r.attachment("Payment-proof-" + d.receipt + ext).type(d.mime).send(openDocument(d));
+  }
+  const receipt = q.params.type === "receipt" ? payments.receipt(user, Number(q.params.id), canView) : null;
+  return require("./reports").download({ q, r, user, one, all, check, ops, persist:cloud?.commit, receipt });
 }));
 app.get("/school.apk", (q, r) => r.download("dist/BRDES.apk"));
 app.use(
-  ["/api/issue", "/api/document", "/api/previewImport", "/api/register"],
+  ["/api/announce", "/api/issue", "/api/document", "/api/previewImport", "/api/register", "/api/previewResults", "/api/importResults", "/api/collect"],
   express.json({ limit: "7mb" }),
 );
 app.use(express.static("public"), express.json({ limit: "180kb" }));
@@ -249,7 +297,7 @@ app.get("/photo/:id", managed(async (q,r)=>{
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
   const photo = one(
-    "SELECT image FROM photos JOIN sessions s ON s.key=? JOIN profiles p ON p.id=s.user WHERE s.until>? AND p.expired=0 AND p.life NOT IN ('Suspended','Discontinued') AND photos.user=? AND (p.role='admin' OR p.id=photos.user)",
+    "SELECT image FROM photos JOIN sessions s ON s.key=? JOIN profiles p ON p.id=s.user WHERE s.until>? AND p.life NOT IN ('Suspended','Discontinued') AND photos.user=? AND (p.role='admin' OR p.id=photos.user)",
     key,
     Date.now(),
     Number(q.params.id),
@@ -267,7 +315,9 @@ function loadDocumentKey() {
   if (
     !fs.existsSync(file) &&
     !one("SELECT id FROM documents LIMIT 1") &&
-    !one("SELECT id FROM issued LIMIT 1")
+    !one("SELECT id FROM issued LIMIT 1") &&
+    !one("SELECT id FROM announcement_files LIMIT 1") &&
+    !one("SELECT receipt FROM payment_proofs LIMIT 1")
   )
     fs.writeFileSync(file, crypto.randomBytes(32), { flag: "wx", mode: 0o600 });
   const key = fs.readFileSync(file);
@@ -304,7 +354,7 @@ app.get("/document/:id", managed(async (q,r)=>{
     q.headers.cookie?.match(/(?:^|; *)school=([a-f0-9]+)/)?.[1] || "",
   );
   const d = one(
-    "SELECT d.*,p.id actor FROM documents d JOIN sessions s ON s.key=? JOIN profiles p ON p.id=s.user WHERE s.until>? AND p.expired=0 AND p.life NOT IN ('Suspended','Discontinued') AND d.id=? AND (p.role='admin' OR p.id=d.student)",
+    "SELECT d.*,p.id actor FROM documents d JOIN sessions s ON s.key=? JOIN profiles p ON p.id=s.user WHERE s.until>? AND p.life NOT IN ('Suspended','Discontinued') AND d.id=? AND (p.role='admin' OR p.id=d.student)",
     key,
     Date.now(),
     Number(q.params.id),
@@ -334,6 +384,17 @@ function openDocument(d, key = docKey) {
     dec.final(),
   ]);
   return bytes;
+}
+function fileType(bytes) {
+  if (bytes.length <= 20) return null;
+  return bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+    ? "image/png"
+    : bytes.subarray(0, 3).toString("hex") === "ffd8ff"
+      ? "image/jpeg"
+      : bytes.subarray(0, 5).toString() === "%PDF-" &&
+          bytes.subarray(-1024).includes("%%EOF")
+        ? "application/pdf"
+        : null;
 }
 function saveDocument(user, b, id) {
   const kind = b.kind;
@@ -373,15 +434,7 @@ function saveDocument(user, b, id) {
     bytes.length > 20 && bytes.length <= 5 * 1024 * 1024,
     "Choose a file up to 5 MB.",
   );
-  const mime =
-    bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-      ? "image/png"
-      : bytes.subarray(0, 3).toString("hex") === "ffd8ff"
-        ? "image/jpeg"
-        : bytes.subarray(0, 5).toString() === "%PDF-" &&
-            bytes.subarray(-1024).includes("%%EOF")
-          ? "application/pdf"
-          : null;
+  const mime = fileType(bytes);
   check(mime, "Upload a PDF, JPEG or PNG file.");
   if (kind === "aadhaar" && mime === "application/pdf")
     check(
@@ -412,6 +465,10 @@ setInterval(() => {
 }, 600000).unref();
 function check(ok, msg = "Check all fields") {
   if (!ok) throw Object.assign(Error(msg), { safe: true });
+}
+function deleteStudent(id, actor) {
+  run("DELETE FROM users WHERE id=? AND role='student'", id);
+  ops.log(actor, "Deleted student", "#" + id);
 }
 app.post("/api/:action", managed(async (q,r)=>{
   check(q.is("application/json"));
@@ -450,10 +507,6 @@ app.post("/api/:action", managed(async (q,r)=>{
       check(
         !["Suspended", "Discontinued"].includes(u.life),
         "Access " + u.life.toLowerCase() + ". Contact your coordinator.",
-      );
-      check(
-        !one("SELECT expired FROM profiles WHERE id=?", u.id).expired,
-        "Account expired. Contact your admissions coordinator.",
       );
       const t = token();
       run(
@@ -507,18 +560,110 @@ app.post("/api/:action", managed(async (q,r)=>{
   }
   if (
     !session ||
-    session.expired ||
     ["Suspended", "Discontinued"].includes(session.life)
   )
     return r.status(401).json({
-      error: session ? "Your account has expired." : "Sign in to continue.",
+      error: session ? "Your account access is disabled." : "Sign in to continue.",
     });
   const admin = session.role === "admin";
+  const pro = session.role === "pro";
+  const staff = session.role === "staff";
+  const admissionsUser = pro || staff;
+  if (a === "permissions") {
+    if (!admin) return r.status(403).json({error:"Admin only"});
+    const role = str("role");
+    check(Object.hasOwn(permissionKeys, role), "Choose an editable role.");
+    const settings = b.settings;
+    const keys = permissionKeys[role];
+    check(settings && Object.keys(settings).length === keys.length &&
+      keys.every(k => typeof settings[k] === "boolean"), "Invalid permissions.");
+    run("INSERT OR REPLACE INTO role_permissions(role,settings) VALUES(?,?)", role, JSON.stringify(settings));
+    ops.log(session.id, "Updated permissions", role + " " + JSON.stringify(settings));
+    return r.json({});
+  }
+  const permissions = admin ? undefined : rolePermissions(session.role);
+  if ((staff && a === "teamMember" && !permissions.createPro) ||
+      (admissionsUser && a === "save" && !permissions.createStudent) ||
+      (session.role === "student" && (
+        (a === "personal" && !permissions.editPersonal) ||
+        (["document", "removeDocument"].includes(a) && !permissions.manageDocuments))))
+    return r.status(403).json({error:"This action is disabled for your role."});
+  if ((admin || session.role === "staff") && a === "teamMember") {
+    const role = str("role"), name = str("name");
+    check(name && ["staff", "pro"].includes(role), "Check name and role.");
+    if (!admin && (role !== "pro" || (b.managerId && Number(b.managerId) !== session.id)))
+      return r.status(403).json({error:"Staff can only add PROs to their own team."});
+    const manager = admin && role === "pro" && b.managerId ? Number(b.managerId) : session.id;
+    if (manager !== session.id)
+      check(manager && one("SELECT id FROM users WHERE role='staff' AND id=?", manager), "Select a staff member.");
+    const member = run(
+      "INSERT INTO users(name,phone,role,managerId,certificate) VALUES(?,?,?,?,'')",
+      name, mobile(b.phone), role, manager,
+    ).lastInsertRowid;
+    ops.log(session.id, "Added " + role, "#" + member + " under #" + manager);
+    return r.json(await invite(one("SELECT * FROM users WHERE id=?", member)));
+  }
+  const team = () => all(
+    "SELECT id,name,phone,role,managerId,password IS NOT NULL ready FROM users WHERE role IN ('staff','pro') AND (? OR managerId=?) ORDER BY name",
+    Number(admin), session.id,
+  );
+  if (admin || (admissionsUser && permissions.viewStudents)) {
+    const outcome = await results.action(a, b, id, str, session, canEditResults(session));
+    if (outcome) return r.json(outcome);
+  }
+  if (a === "collect" && session.role !== "student")
+    return r.json(payments.collect(b, str, session, canEditResults(session)));
+  if (admissionsUser) {
+    const mine = pro ? "managerId=?" : "managerId IN (SELECT id FROM users WHERE role='pro' AND managerId=?)";
+    if (a === "data") return r.json({
+      me: session,
+      permissions,
+      team: pro ? [] : team(),
+      colleges: !permissions.createStudent ? [] : all("SELECT * FROM colleges WHERE archived=0 AND universityArchived=0 ORDER BY university,college"),
+      students: !permissions.viewStudents ? [] : all(
+        "SELECT id,name,phone,managerId,course,admitted,admissionNumber,batch,studyGroup,college,life,balance,deletable," +
+        "(SELECT password IS NOT NULL FROM users WHERE id=p.id) ready," +
+        "(SELECT count(*) FROM results WHERE student=p.id) resultCount," +
+        "(SELECT count(*) FROM results WHERE student=p.id AND result<>'Passed') failedCount " +
+        "FROM profiles p WHERE role='student' AND " + mine + " ORDER BY id DESC", session.id,
+      ),
+      payments: !permissions.viewStudents ? [] : payments.list(session),
+      records: !permissions.viewStudents ? [] : all(
+        "SELECT id,student,kind,title,date,total,paid FROM records WHERE kind='Fees' AND student IN (SELECT id FROM users WHERE role='student' AND " + mine + ") ORDER BY date,id",
+        session.id,
+      ),
+    });
+    if (a === "invite") {
+      const target = one(
+        "SELECT * FROM users WHERE id=? AND ((role='student' AND ? AND " + mine + ") OR (role='pro' AND ? AND managerId=?))",
+        id, Number(permissions.viewStudents && permissions.createStudent), session.id, Number(staff && permissions.createPro), session.id,
+      );
+      if (!target) return r.status(403).json({error:"You can send links only to people in your list."});
+      // A new link resets the password, so an account already in use stays with the admin.
+      check(!target.password, "This account is already set up. Ask Admin for a new link.");
+      ops.log(session.id, "Access link", target.role + " #" + id);
+      return r.json(await invite(target));
+    }
+    if (pro && a === "delete" && b.kind === "Students") {
+      if (!permissions.viewStudents || !permissions.createStudent)
+        return r.status(403).json({error:"This action is disabled for your role."});
+      const target = one("SELECT deletable FROM profiles WHERE role='student' AND id=? AND managerId=?", id, session.id);
+      if (!target) return r.status(403).json({error:"You can delete only your own students."});
+      check(target.deletable, "A student can be deleted only after passing all examinations and clearing all fees.");
+      deleteStudent(id, session.id);
+      return r.json({});
+    }
+    if (a !== "save" || str("kind") !== "Students" || id || str("certificate"))
+      return r.status(403).json({error:"Access denied."});
+  }
   if (a === "data")
     return r.json({
       me: session,
+      permissions: admin ? Object.fromEntries(Object.keys(permissionKeys).map(role => [role, rolePermissions(role)])) : permissions,
+      team: admin ? team() : undefined,
       backup: admin && backups ? backups.status() : undefined,
       ...ops.data(session),
+      ...(admin ? { payments: payments.list(session) } : {}),
       ...services.data(session),
       ...notices.data(session),
       documents: all(
@@ -532,17 +677,11 @@ app.post("/api/:action", managed(async (q,r)=>{
       students: admin
         ? all("SELECT * FROM profiles WHERE role='student' ORDER BY id DESC")
         : [session],
-      records: admin
-        ? all("SELECT * FROM records ORDER BY date,id")
-        : all(
-            "SELECT * FROM records WHERE student=? OR (student IS NULL AND (collegeId IS NULL OR collegeId=?)) ORDER BY date,id",
-            session.id,
-            session.collegeId,
-          ),
+      records: all("SELECT id,student,kind,title,date,details,total,paid FROM records WHERE kind='Fees' AND (? OR student=?) ORDER BY date,id", Number(admin), session.id),
     });
-  const notification = notices.action(a, session, b, id, str);
+  const notification = !admissionsUser && notices.action(a, session, b, id, str);
   if (notification) return r.json(notification);
-  const service = services.action(a, b, id, str, session);
+  const service = !admissionsUser && services.action(a, b, id, str, session);
   if (service) return r.json(service);
   if (!admin && a === "document") {
     saveDocument(session.id, b, id);
@@ -593,8 +732,8 @@ app.post("/api/:action", managed(async (q,r)=>{
     );
     return r.json({});
   }
-  if (!admin) return r.status(403).json({ error: "Admin only" });
-  const result = await ops.action(a, b, id, str, session.id);
+  if (!admin && !admissionsUser) return r.status(403).json({ error: "Admin only" });
+  const result = admissionsUser ? undefined : await ops.action(a, b, id, str, session.id);
   if (result !== undefined) return r.json(result);
   const log = (event, detail) => ops.log(session.id, event, detail);
   if (a === "institution") {
@@ -655,17 +794,17 @@ app.post("/api/:action", managed(async (q,r)=>{
     return r.json({});
   }
   if (a === "invite") {
-    check(student(id));
-    log("Access link", "Student #" + id);
-    return r.json(await invite(student(id)));
+    const recipient = one("SELECT * FROM users WHERE id=? AND role IN ('student','staff','pro')", id);
+    check(recipient);
+    log("Access link", recipient.role + " #" + id);
+    return r.json(await invite(recipient));
   }
   if (a === "delete") {
     if (b.kind === "Students") {
       check(student(id));
-      run("DELETE FROM users WHERE id=?", id);
-      log("Deleted student", "#" + id);
+      deleteStudent(id, session.id);
     } else {
-      const rec = one("SELECT * FROM records WHERE id=?", id);
+      const rec = one("SELECT id,kind,title FROM records WHERE kind='Fees' AND id=?", id);
       check(
         rec && !one("SELECT id FROM payments WHERE fee=?", id),
         "Fees with payment history cannot be deleted.",
@@ -733,19 +872,31 @@ app.post("/api/:action", managed(async (q,r)=>{
             str("batch"),
           );
       }
+      const manager = pro ? session.id : Object.hasOwn(b, "managerId")
+        ? Number(b.managerId) || null : previous ? previous.managerId : session.id;
+      if (staff) {
+        if (!manager || !one("SELECT id FROM users WHERE role='pro' AND id=? AND managerId=?", manager, session.id))
+          return r.status(403).json({error:"Select a PRO from your team."});
+      } else if (admin && manager !== session.id && manager !== null) {
+        check(one("SELECT id FROM users WHERE role='pro' AND id=?", manager), "Select a PRO.");
+      }
+      // Only an admin decides this, because it lets the PRO delete the account.
+      const examsPassed = admin && Object.hasOwn(b, "examsPassed")
+        ? Number(str("examsPassed") === "1") : previous?.examsPassed || 0;
       const photo = preparePhoto(b.photo);
       const phone = mobile(b.phone);
       const args = [
-        email || null,
+        manager, email || null,
         str("name"),
         str("course"),
         phone,
         str("dob"),
         str("address"),
         str("certificate"),
+        examsPassed,
         cid,
         admitted,
-        ...["admissionNumber", "batch", "studyGroup"].map((k) =>
+        ...["admissionNumber", "batch", "studyGroup", "fatherName"].map((k) =>
           Object.hasOwn(b, k) ? str(k) : null,
         ),
       ];
@@ -753,7 +904,7 @@ app.post("/api/:action", managed(async (q,r)=>{
         const old = student(id);
         check(old);
         run(
-          "UPDATE users SET email=?,name=?,course=?,phone=?,dob=?,address=?,certificate=?,collegeId=?,admitted=?,admissionNumber=coalesce(?,admissionNumber),batch=coalesce(?,batch),studyGroup=coalesce(?,studyGroup) WHERE id=?",
+          "UPDATE users SET managerId=?,email=?,name=?,course=?,phone=?,dob=?,address=?,certificate=?,examsPassed=?,collegeId=?,admitted=?,admissionNumber=coalesce(?,admissionNumber),batch=coalesce(?,batch),studyGroup=coalesce(?,studyGroup),fatherName=coalesce(?,fatherName) WHERE id=?",
           ...args,
           id,
         );
@@ -772,9 +923,11 @@ app.post("/api/:action", managed(async (q,r)=>{
               "batch",
               "studyGroup",
               "admissionNumber",
+              "fatherName",
               "dob",
               "address",
               "certificate",
+              "examsPassed",
               "admitted",
             ]
               .filter(
@@ -791,7 +944,7 @@ app.post("/api/:action", managed(async (q,r)=>{
         }
       } else {
         const n = run(
-          "INSERT INTO users(email,name,course,phone,dob,address,certificate,collegeId,admitted,admissionNumber,batch,studyGroup,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'student')",
+          "INSERT INTO users(managerId,email,name,course,phone,dob,address,certificate,examsPassed,collegeId,admitted,admissionNumber,batch,studyGroup,fatherName,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'student')",
           ...args,
         ).lastInsertRowid;
         storePhoto(n, photo);
@@ -802,17 +955,12 @@ app.post("/api/:action", managed(async (q,r)=>{
     } else {
       const n = Number(b.student) || null;
       check(
-        ["Exams", "Fees", "Dates"].includes(k) &&
-          ((k === "Dates" && !n && ["0", ""].includes(str("student"))) ||
-            (student(n) && !cid)) &&
+        k === "Fees" && student(n) && !cid &&
           str("title") &&
           /^\d{4}-\d\d-\d\d$/.test(str("date")) &&
           Number.isFinite(Date.parse(str("date"))),
       );
-      const num = (x) => Number(str(x)),
-        fee = k === "Fees",
-        exam = k === "Exams";
-      if (fee)
+      const num = x => Number(str(x));
         check(
           num("total") > 0 &&
             num("paid") >= 0 &&
@@ -820,36 +968,17 @@ app.post("/api/:action", managed(async (q,r)=>{
             num("total") < 1e9,
           "Check fee and paid amounts.",
         );
-      if (exam)
-        check(
-          str("time") &&
-            ["Pending", "Passed", "Failed"].includes(str("result")) &&
-            num("maximum") > 0 &&
-            num("marks") >= 0 &&
-            num("marks") <= num("maximum") &&
-            (str("result") === "Pending" || str("marks")),
-          "Check exam time, result and marks.",
-        );
       const args = [
         n,
         k,
         str("title"),
         str("date"),
         str("details"),
-        fee ? Math.round(num("total") * 100) : 0,
-        fee ? Math.round(num("paid") * 100) : 0,
-        str("time"),
-        str("result"),
-        num("marks"),
-        num("maximum"),
-        cid,
+        Math.round(num("total") * 100), Math.round(num("paid") * 100),
       ];
-      ops.record({ args, id, fee, exam, b, str, actor: session.id });
+      ops.record({ args, id, b, str, actor: session.id });
     }
   } else check(false);
-  run(
-    "DELETE FROM sessions WHERE user IN (SELECT id FROM profiles WHERE expired=1)",
-  );
   r.json({});
 }));
 if(cloud){

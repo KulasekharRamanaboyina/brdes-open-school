@@ -160,10 +160,16 @@ async function restore(
             ? ""
             : "UPDATE deliveries SET status='Skipped' WHERE status IN ('Queued','Sending');"),
       );
-      for (const table of ["documents", "issued"]) {
-        for (const row of db
-          .prepare("SELECT body,student,kind FROM " + table)
-          .iterate()) {
+      const sources = ["documents", "issued"].map(
+        (table) => "SELECT body,student,kind FROM " + table,
+      );
+      // Archives made before announcement attachments do not have this table.
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='announcement_files'").get())
+        sources.push("SELECT body,announcement student,'announcement' kind FROM announcement_files");
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='payment_proofs'").get())
+        sources.push("SELECT body,receipt student,'proof' kind FROM payment_proofs");
+      for (const source of sources) {
+        for (const row of db.prepare(source).iterate()) {
           const b = Buffer.from(row.body),
             c = crypto.createDecipheriv(
               "aes-256-gcm",

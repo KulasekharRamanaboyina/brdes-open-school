@@ -1,28 +1,38 @@
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
-{
-  const intro = $("#school-intro");
-  if (intro) {
-    const dismiss = () => intro.remove();
-    const style = getComputedStyle(intro);
-    if (style.display === "none" || style.visibility === "hidden") dismiss();
-    else {
-      intro.onanimationend = (event) => {
-        if (event.animationName === "intro-out") dismiss();
+// The preloader stays until the first page is drawn, so a slow connection never shows a blank screen.
+const finishIntro = (() => {
+  const intro = $("#school-intro"),
+    status = $(".intro-status"),
+    say = (text) => (status.textContent = text);
+  const waits = [
+    setTimeout(() => say("Still connecting. Please wait…"), 5000),
+    setTimeout(() => {
+      say("This is taking longer than usual. Check your internet connection.");
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Try again";
+      retry.onclick = () => location.reload();
+      intro.append(retry);
+    }, 15000),
+  ];
+  return () => {
+    waits.forEach(clearTimeout);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches,
+      leave = () => {
+        intro.classList.add("ready");
+        intro.onclick = () => intro.remove();
+        setTimeout(() => intro.remove(), still ? 0 : 650);
       };
-      intro.onanimationcancel = (event) => {
-        if (event.animationName === "intro-out") dismiss();
-      };
-      intro.onclick = dismiss;
-      setTimeout(dismiss, style.getPropertyValue("--desktop-loader") ? 15500 : 1600);
-    }
-  }
-}
+    // Let the entrance finish on fast connections instead of flashing past.
+    setTimeout(leave, still ? 0 : Math.max(0, 1000 - performance.now()));
+  };
+})();
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const icon = (n) => '<i data-lucide="' + n + '"></i>',
-  logo = '<span class="seal"><img src="/logo.png" alt="BRDES"></span>';
+  logo = '<span class="seal"><img src="/logo-small.webp" alt="BRDES"></span>';
 const money = (n) =>
     "₹" +
     (n / 100).toLocaleString("en-IN", {
@@ -75,10 +85,10 @@ async function api(action, data = {}) {
   if (!res.ok) throw Error(json.error);
   return json;
 }
-function filePicker(id, accept, hint) {
+function filePicker(id, accept, hint, multiple = false) {
   return `<label class="file-picker">
  <span class="file-surface">
- <input type="file" id="${id}" required accept="${accept}" aria-label="Choose file" aria-describedby="${id}-hint">
+ <input type="file" id="${id}" ${multiple ? "multiple" : "required"} accept="${accept}" aria-label="${multiple ? "Attach files" : "Choose file"}" aria-describedby="${id}-hint">
  <span class="choose-file">${icon("upload")}<span>Choose file</span></span>
  <span class="file-info" aria-live="polite">No file selected</span>
  </span>
@@ -87,16 +97,18 @@ function filePicker(id, accept, hint) {
 document.addEventListener("change", (e) => {
   const surface = e.target.closest(".file-surface");
   if (!surface) return;
-  const file = e.target.files[0];
+  const { files } = e.target;
+  const file = files[0];
+  const size = [...files].reduce((sum, f) => sum + f.size, 0);
   surface.querySelector(".choose-file span").textContent = file
     ? "Change file"
     : "Choose file";
   surface.querySelector(".file-info").textContent = file
-    ? file.name +
+    ? [...files].map((f) => f.name).join(", ") +
       " · " +
-      (file.size >= 1048576
-        ? (file.size / 1048576).toFixed(1) + " MB"
-        : Math.ceil(file.size / 1024) + " KB")
+      (size >= 1048576
+        ? (size / 1048576).toFixed(1) + " MB"
+        : Math.ceil(size / 1024) + " KB")
     : "No file selected";
   surface.classList.toggle("picked", !!file);
 });
@@ -162,7 +174,7 @@ function login(mode = "login") {
  ${!forgot && !setup ? '<button type="button" class="link right" data-act="forgot">Forgot password?</button>' : ""}
  <button class="primary wide">${forgot ? "Send reset link" : setup ? "Save password" : "Sign in"} ${icon("arrow-right")}</button>
  ${forgot || setup ? '<button class="link" type="button" data-act="login">Back to sign in</button>' : "<aside>" + icon("info") + "<span>Need an account? Contact your admissions coordinator for login details.</span></aside>"}
- </form><footer>${icon("shield-check")} Secure access for students and administrators</footer></section>`;
+ </form><footer>${icon("shield-check")} Secure access for all school accounts</footer></section>`;
   draw();
 }
 // Filled silhouettes use transparent cutouts so they work on either glass tint.
@@ -172,18 +184,25 @@ const icons = {
   Students:
     '<circle cx="9" cy="8" r="4.5"/><path d="M1 19c0-3.4 3.6-5 8-5s8 1.6 8 5v.5c0 1-.8 1.5-1.6 1.5H2.6C1.7 21 1 20.5 1 19.5zM14.7 5.3a4 4 0 1 1-.4 6.6 6.4 6.4 0 0 0 .4-6.6M16 14q7 0 7 5 0 1.5-1.7 1.5h-2.5c.6-3.1-.7-5.1-2.8-6.5"/>',
   Fees: '<path d="M2 7c0-1.6 1-2.8 2.6-3.1L17 1.8q2-.3 2 1.6V5H6a1 1 0 0 0 0 2h13q3 0 3 3v1h-5a4 4 0 0 0 0 8h5q-.3 3-3 3H5q-3 0-3-3zm15 6a2 2 0 1 0 0 4h6v-4zm0 1a1 1 0 1 1 0 2 1 1 0 1 1 0-2"/>',
-  Exams:
-    '<path d="M2 8V7q0-3 3-3h1V2a1 1 0 0 1 2 0v2h8V2a1 1 0 0 1 2 0v2h1q3 0 3 3v1zm0 2h20v9q0 3-3 3H5q-3 0-3-3zm4 3v2h3v-2zm5 0v2h3v-2zm5 0v2h3v-2zM6 17v2h3v-2zm5 0v2h3v-2z"/>',
-  Results:
-    '<path d="M1 8.2 11 3.4q1-.5 2 0l10 4.8q1 .6 0 1.3l-10 5q-1 .5-2 0l-10-5q-1-.7 0-1.3M5 13.7l6 3q1 .5 2 0l6-3v3.5c-3.5 4.6-10.5 4.6-14 0zm16-1 2-1V18a1 1 0 1 1-2 0z"/>',
-  Dates:
-    '<path d="M12 1.5a4 4 0 0 0-3 2C5 4.8 5 8 5 11q0 3-2.5 5.5Q1.4 18.5 4 18.5h16q2.6 0 1.5-2Q19 14 19 11c0-3 0-6.2-4-7.5a4 4 0 0 0-3-2M9 20a3.1 3.1 0 0 0 6 0z"/>',
   Profile:
     '<circle cx="12" cy="7.5" r="5.5"/><path d="M2 20c0-4 5-5.5 10-5.5S22 16 22 20q0 2-2 2H4q-2 0-2-2"/>',
 };
+const adminMenu = ["Dashboard", "Staff", "PRO", "Students", "Fees", "Announcements"];
+const adminIcons = {
+  Results: '<path d="M8 1h8v2h3a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3zm3 16 7-7-2-2-5 5-3-3-2 2z"/>',
+  Staff: icons.Students,
+  Students: '<path d="M1 8 12 3l11 5-11 5zM5 12l7 3 7-3v5q-7 6-14 0zM21 11l2-1v9h-2z"/>',
+  PRO: '<circle cx="9" cy="7" r="5"/><path d="M1 22v-3a8 6 0 0 1 16 0v3zM15 9l2-2 2 2 3-4 2 2-5 6z"/>',
+  Announcements: '<path d="M2 8h5l13-6v20L7 16H2zm2 9h4l2 5H6z"/>',
+};
+function menuLabel(k) {
+  return admin && k === "Fees" ? "Fee Payments" : labels[k] || k;
+}
+// Short names shown under the icons in the phone menu.
+const dockLabels = { Dashboard: "Home", Fees: "Fees", Announcements: "Notices", Profile: "Profile" };
 function tab(k) {
-  const label = labels[k] || k;
-  return `<button type="button" data-act="nav" data-id="${k}" class="${page === k ? "active" : ""}" aria-label="${label}"><svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${icons[k]}</svg><span>${label}</span></button>`;
+  const label = menuLabel(k);
+  return `<button type="button" data-act="nav" data-id="${k}" data-short="${dockLabels[k] || k}" class="${page === k ? "active" : ""}" aria-label="${label}"><svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${adminIcons[k] || icons[k]}</svg><span>${label}</span></button>`;
 }
 const accountIcons = {
   account: icons.Profile,
@@ -195,28 +214,21 @@ const accountIcons = {
     '<path d="M7 1h10q3 0 3 3v16q0 3-3 3H7q-3 0-3-3V4q0-3 3-3zm2 18v2h6v-2z"/>',
 };
 const labels = {
+  Permissions: "Roles & Permissions",
   Fees: "Fee details",
-  Dates: "Important dates",
-  Exams: "Exam timetable",
   Profile: "My profile",
 };
 const btn = (act, label, ic, id = "", cl = "") =>
   `<button type="button" data-act="${act}" data-id="${id}" class="${cl}" aria-label="${label}">${accountIcons[act] ? `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${accountIcons[act]}</svg>` : icon(ic)}<span>${label}</span></button>`;
-const rows = (k) =>
-  state.records.filter(
-    (x) =>
-      x.kind === (k === "Results" ? "Exams" : k) &&
-      (k !== "Results" || x.result !== "Pending"),
-  );
+const rows = k => state.records.filter(x => x.kind === k);
 const person = (id) => state.students.find((s) => s.id === id);
 const today = () =>
   new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
-const future = (k) => rows(k).filter((x) => x.date >= today());
 const pill = (s, ok) =>
   '<small class="' + (ok ? "ok" : "") + '">' + esc(s) + "</small>";
 function setupDock() {
   const tabs = $(".tabs");
-  tabs.querySelector(".active").setAttribute("aria-current", "page");
+  tabs.querySelector(".active")?.setAttribute("aria-current", "page");
   const buttons = [...tabs.children];
   const mobile = matchMedia("(max-width:760px)");
   tabs.onkeydown = (e) => {
@@ -231,11 +243,11 @@ function setupDock() {
 }
 function render() {
   admin = state.me.role === "admin";
+  const team = isTeam();
+  if (team && !teamMenu().includes(page)) page = "Dashboard";
   const me = state.me,
-    nav = Object.keys(icons).filter((k) =>
-      admin ? k !== "Profile" : k !== "Students",
-    );
-  const alerts = admin
+    nav = admin ? adminMenu : team ? teamMenu() : Object.keys(icons).filter(k => k !== "Students");
+  const alerts = admin || team
     ? []
     : [
         ...rows("Fees")
@@ -251,66 +263,77 @@ function render() {
         ...state.notices
           .filter((n) => n.announcement && !n.seen)
           .map((n) => n.title + " · " + n.body),
-        ...future("Exams")
-          .filter((x) => x.result === "Pending")
-          .map(
-            (x) =>
-              x.title +
-              " • " +
-              date(x.date) +
-              " at " +
-              x.time +
-              " · " +
-              countdown(x),
-          ),
       ];
   main.className = "app";
   main.innerHTML = `<nav aria-label="School navigation"><div class="brand">${logo}<strong>BRDES<em>Open School</em></strong></div><div class="tabs">${nav.map(tab).join("")}</div>
- <div class="bottom">${btn("password", "Change password", "key-round")}${btn("logout", "Sign out", "log-out")}</div></nav>
- <section class="work"><header><span class="mobile-brand">${logo}</span><h2>${labels[page] || page}</h2>${admin ? "" : bell()}<button type="button" data-act="account" aria-label="My account">${avatar(me)}<span>${admin ? "Admin" : esc(me.name.split(" ")[0])}</span></button></header>
+ ${admin || team ? "" : `<div class="bottom">${btn("password", "Change password", "key-round")}${btn("logout", "Sign out", "log-out")}</div>`}</nav>
+ <section class="work"><header><span class="mobile-brand">${logo}</span><h2>${menuLabel(page)}</h2>${admin || team ? "" : bell()}<button type="button" data-act="account" aria-label="My account">${avatar(me)}<span>${admin ? "Admin" : esc(me.name.split(" ")[0])}</span></button></header>
  ${alerts.length ? `<div class="alert">${btn("notices", "View notifications", "megaphone", "", "tiny")}<div><span style="animation-duration:${Math.max(14, alerts.join("").length / 10)}s;animation-play-state:${paused ? "paused" : "running"}">${esc(alerts.join("　　 •　　 "))}</span></div>${btn("pause", paused ? "Play" : "Pause", paused ? "play" : "pause", "", "tiny")}</div>` : ""}
-  ${admin && page === "Dashboard" ? `<section class="source ${state.sample ? "sample" : ""}"><strong>${state.sample ? "Sample data · Read only" : "Live admissions"}</strong>${btn("dataset", state.sample ? "Back to live" : "Sample data", state.sample ? "undo-2" : "chart-pie")}</section>` : ""}
- ${page === "Dashboard" ? (admin ? toolbar() : serviceLinks()) : ""}<div class="content"></div></section>`;
+ <div class="content"></div></section>`;
   content();
   setupDock();
 }
 function content() {
+  if (isTeam()) {
+    // An older server still running after an update does not send fee records.
+    $(".content").innerHTML = state.records ? teamPage() :
+      "<article><h3>Portal update pending</h3><p>The portal was updated but not restarted. Ask Admin to restart it, then refresh this page.</p></article>";
+    draw();
+    return;
+  }
+  if (admin && ["Staff", "PRO", "Announcements", "Institutions", "Permissions"].includes(page)) {
+    $(".content").innerHTML = state.sample
+      ? btn("dataset", "Back to live data", "undo-2", "", "primary")
+      : adminSection(page);
+    draw();
+    return;
+  }
   const dashboard = admin && page === "Dashboard";
   const transactions = dashboard ? dashboardPayments() : [];
   const me = state.me,
     students = dashboard
       ? state.students.filter((x) => inPeriod(x.admitted))
       : state.students,
-    fees = rows("Fees").filter((x) => !dashboard || inPeriod(x.date)),
-    exams = rows("Exams").filter((x) => !dashboard || inPeriod(x.date)),
-    passed = exams.filter((x) => x.result === "Passed").length;
+    fees = rows("Fees").filter(x => !dashboard || inPeriod(x.date));
+  const total = (list, value) => list.reduce((sum, x) => sum + value(x), 0);
+  const due = (x) => x.total - x.paid;
+  const billed = total(fees, (x) => x.total);
+  const unpaid = fees.filter((x) => due(x) > 0);
+  const overdue = total(unpaid.filter((x) => x.date < today()), due);
+  const joined = students.filter((x) => x.admitted?.slice(0, 7) === today().slice(0, 7)).length;
+  const next = unpaid.map((x) => x.date).sort()[0];
   const stats = admin
     ? [
-        [students.length, "Students"],
+        [students.length, "Students", joined + " joined this month"],
         [
-          money(transactions.reduce((s, x) => s + x.amount, 0)),
+          money(total(transactions, (x) => x.amount)),
           "Fees collected",
+          transactions.length + (transactions.length === 1 ? " payment" : " payments"),
         ],
-        [money(fees.reduce((s, x) => s + x.total - x.paid, 0)), "Outstanding"],
-        [students.filter((x) => x.expired).length, "Expired accounts"],
+        [
+          money(total(fees, due)),
+          "Outstanding",
+          overdue ? money(overdue) + " overdue" : "Nothing overdue",
+        ],
+        [students.filter((x) => x.deletable).length, "Ready to delete", "Passed, no fees due"],
       ]
     : [
-        [money(me.balance), "Outstanding"],
-        [future("Exams").length, "Upcoming exams"],
-        [passed + " / " + exams.length, "Exams passed"],
-        [me.certificate ? "Received" : "Pending", "Certificate"],
+        [
+          money(me.balance),
+          "Outstanding",
+          !next ? "All fees are clear" : next < today() ? "Overdue since " + date(next) : "Next due " + date(next),
+        ],
+        [me.certificate ? "Received" : "Pending", "Certificate", me.certificate ? date(me.certificate) : "View your profile"],
       ];
   const targets = admin
     ? [
         ["Students"],
         ["Fees", "Collected"],
         ["Fees", "Outstanding"],
-        ["Students", "Expired"],
+        ["Students", "Deletable"],
       ]
     : [
         ["Fees", "Outstanding"],
-        ["Exams", "Upcoming"],
-        ["Results", "Passed"],
         ["Profile"],
       ];
   const panel = (k, list) =>
@@ -324,38 +347,24 @@ function content() {
         : "<p>" +
           {
             Fees: "All fees are clear.",
-            Exams: "No upcoming exams.",
-            Dates: "No upcoming dates.",
-            Results: "No published results yet.",
           }[k] +
           "</p>")
     }</article>`;
   $(".content").innerHTML =
     page === "Dashboard"
       ? `
- <div class="hero"><div><h2>${admin ? "Admissions overview" : "Welcome, " + esc(me.name.split(" ")[0]) + "!"}</h2><p>${admin ? periodLabel() : esc(me.course) + " · Student #" + me.id + " / " + date(today())}</p></div><img src="/campus.svg" alt=""></div>
+ <div class="hero"><div><h2>${admin ? (state.sample ? "Sample data (read only)" : "Admissions overview") : "Welcome, " + esc(me.name.split(" ")[0]) + "!"}</h2><p>${admin ? periodLabel() : esc(me.course) + " · Student #" + me.id + " / " + date(today())}</p>${admin && !state.sample ? '<div class="hero-actions">' + btn("quick", "Add student", "user-plus", "Students") + btn("quick", "Add fee", "wallet", "Fees") + btn("compose", "Announce", "megaphone") + "</div>" : ""}</div><img src="/campus.svg" alt=""></div>
  ${admin ? periodControls() : ""}
- ${!admin ? `${completion(me, true)}<article class="placement"><b>${esc(me.university || "University pending")}</b><p>${esc(me.college || "College pending")}</p></article>` : ""}<div class="stats">${stats.map(([v, l], i) => `<button class="metric" data-act="nav" data-id="${targets[i][0]}" data-scope="${targets[i][1] || ""}">${icon((admin ? ["users", "wallet", "clock", "user-round-check"] : ["wallet", "calendar-days", "graduation-cap", "award"])[i])}<strong>${v}</strong>${l}${icon("arrow-up-right")}</button>`).join("")}</div>
- <div class="grid">${
+ <div class="stats">${stats.map(([v, l, note], i) => `<button class="metric" data-act="nav" data-id="${targets[i][0]}" data-scope="${targets[i][1] || ""}">${icon((admin ? ["users", "wallet", "clock", "user-round-check"] : ["wallet", "award"])[i])}<strong>${v}</strong>${l}<span class="note">${note}</span>${icon("arrow-up-right")}</button>`).join("")}</div>
+ ${admin ? "" : serviceLinks()}
+ <div class="grid ${admin ? "" : "student-grid"}">${
    admin
-     ? metrics(
-         students,
-         transactions,
-         exams.filter((x) => x.result !== "Pending"),
-       ) + analytics(students, fees, exams)
-     : panel(
-         "Fees",
-         fees.filter((x) => x.total > x.paid),
-       )
+     ? metrics(students, transactions) + analytics(students, fees)
+     : panel("Fees", unpaid) +
+       `<div class="stack">${completion(me, true)}<article class="placement"><b>${esc(me.university || "University pending")}</b><p>${esc(me.college || "College pending")}</p></article></div>`
  }
- ${panel("Exams", admin ? exams.slice().reverse() : future("Exams"))}${panel(
-   "Dates",
-   admin
-     ? rows("Dates")
-         .filter((x) => inPeriod(x.date))
-         .reverse()
-     : future("Dates"),
- )}${panel(admin ? "Students" : "Results", admin ? students : rows("Results").reverse())}</div>`
+ ${admin && state.sample ? panel("Students", students) : ""}</div>
+ ${admin && !state.sample ? peopleDirectory() : ""}`
       : page === "Profile"
         ? completion(me) +
           "<article><h3>Application & admission</h3>" +
@@ -364,7 +373,7 @@ function content() {
           "</article>" +
           documentsPanel(me) +
           profile(me)
-        : `<div class="line"><input type="search" placeholder="Search records" value="${esc(filter)}">${admin && !state.sample && page !== "Results" ? btn("add", "Add " + singular[page], "plus", "", "primary") : ""}</div>${scope ? btn("clear", esc(scope) + " · Clear filter", "x", "", "chip") : ""}<article id="list"></article>`;
+        : `<div class="line"><input type="search" placeholder="Search records" value="${esc(filter)}">${admin && !state.sample ? btn("add", "Add " + singular[page], "plus", "", "primary") : ""}</div>${scope ? btn("clear", esc(scope) + " · Clear filter", "x", "", "chip") : ""}<article id="list"></article>`;
   if (admin && page !== "Dashboard") {
     const context = [
       dateDrill && periodLabel(),
@@ -379,32 +388,15 @@ function content() {
         btn("nav", esc(context.join(" · ")), "arrow-left", "Dashboard", "chip"),
       );
   }
+  if (admin && page === "Students" && !state.sample)
+    $("#list").insertAdjacentHTML("beforebegin", teamSummary());
   if ($("#list")) list();
-  if (page === "Results" && !admin)
-    $("#list").insertAdjacentHTML(
-      "beforebegin",
-      academicGraph(rows("Results").filter((x) => x.student === me.id)),
-    );
   if (page === "Fees" && !state.sample)
     $("#list").insertAdjacentHTML("beforebegin", feeTools());
-  if (["Exams", "Results"].includes(page))
-    $("#list").insertAdjacentHTML(
-      "beforebegin",
-      examUpdates() +
-        (admin
-          ? ""
-          : btn(
-              "downloads",
-              page === "Results" ? "Semester marksheets" : "Hall tickets",
-              "download",
-              "",
-              "quick",
-            )),
-    );
   draw();
 }
 const empty = "<p>No records to display.</p>",
-  singular = { Students: "student", Fees: "fee", Dates: "date", Exams: "exam" };
+  singular = { Students: "student", Fees: "fee" };
 function profile(x) {
   return (
     "<article>" +
@@ -414,20 +406,23 @@ function profile(x) {
     "</h3>" +
     Object.entries({
       "Student ID": Math.abs(x.id),
+      "Father's name": x.fatherName,
+      "Mobile number": x.phone,
+      "College name": x.college,
+      "University / Board": x.university,
+      "Admission No.": x.admissionNumber,
+      "Admission year": x.admitted?.slice(0, 4),
+      "Fee balance": money(x.balance),
       Status: lifeOf(x),
       "Admission date": date(x.admitted),
       Email: x.email,
-      Phone: x.phone,
-      University: x.university,
-      College: x.college,
-      "College admission number": x.admissionNumber,
       Batch: x.batch,
       Course: x.course,
       "Group of study": x.studyGroup,
       "Date of birth": date(x.dob),
       Address: x.address,
+      "All examinations passed": x.examsPassed ? "Yes" : "No",
       "Certificate received": date(x.certificate),
-      Balance: money(x.balance),
     })
       .map(
         ([k, v]) =>
@@ -461,6 +456,7 @@ function list() {
         [
           x.name,
           x.phone,
+          x.fatherName,
           x.email,
           x.course,
           x.admissionNumber,
@@ -472,9 +468,6 @@ function list() {
           x.details,
           x.date,
           person(x.student)?.name,
-          x.result,
-          x.semester,
-          x.backlog ? "Backlog" : "",
           page === "Students" ? lifeOf(x) : "",
           x.id,
         ]
@@ -488,8 +481,7 @@ function list() {
 }
 function row(k, x, compact = false) {
   const student = k === "Students",
-    fee = k === "Fees",
-    exam = k === "Exams" || k === "Results";
+    fee = k === "Fees";
   const subtitle = student
     ? [
         "#" + Math.abs(x.id),
@@ -499,12 +491,6 @@ function row(k, x, compact = false) {
     : [
         admin ? audience(x) : "",
         date(x.date),
-        exam ? x.time : "",
-        k === "Exams" && x.date >= today() && x.result === "Pending"
-          ? countdown(x)
-          : "",
-        x.semester,
-        x.backlog ? "Backlog" : "",
         x.details,
       ];
   const status = student
@@ -514,13 +500,7 @@ function row(k, x, compact = false) {
           x.total === x.paid ? "Paid" : money(x.total - x.paid) + " due",
           x.total === x.paid,
         )
-      : exam
-        ? pill(
-            x.result +
-              (x.result === "Pending" ? "" : " · " + x.marks + "/" + x.maximum),
-            x.result === "Passed",
-          )
-        : "";
+      : "";
   return `<div class="record"><button class="detail" data-act="detail" data-id="${x.id}" data-kind="${k}">${student ? avatar(x) : ""}<div><b>${esc(x.title || x.name)}</b><p>${esc(subtitle.filter(Boolean).join(" · "))}</p>${fee ? "<p>" + money(x.paid) + " paid of " + money(x.total) + "</p>" : ""}</div>${status}${icon("chevron-right")}</button>
  ${admin && !state.sample && !compact ? '<div class="actions">' + (student ? btn("invite", "Send access link", "send", x.id, "tiny") : "") + btn("edit", "Edit", "pencil", x.id, "tiny") + btn("delete", "Delete", "trash-2", x.id, "tiny") + "</div>" : ""}</div>`;
 }
@@ -548,7 +528,7 @@ function edit(id) {
     institutionDialog();
     return;
   }
-  const k = page === "Results" ? "Exams" : page,
+  const k = page,
     x =
       (k === "Students"
         ? person(id)
@@ -583,10 +563,12 @@ function edit(id) {
   if (k === "Students")
     html +=
       photoPicker(x) +
+      assignProField(id ? x : null) +
       field("name", "Full name") +
+      field("fatherName", "Father's name", "text", true) +
       field("phone", "Mobile number (login)", "tel") +
       placementFields(x) +
-      field("admissionNumber", "College admission number", "text", true) +
+      field("admissionNumber", "Admission No.", "text", true) +
       input(
         "admitted",
         "Admission date",
@@ -608,29 +590,12 @@ function edit(id) {
       field("dob", "Date of birth", "date", true) +
       field("address", "Address", "text", true) +
       field("certificate", "Certificate received on", "date", true) +
-      "<p>Recording receipt expires access once all exams are passed and fees are clear.</p>";
+      '<label>All examinations passed<select name="examsPassed">' +
+      choices([["0", "No"], ["1", "Yes"]], x.examsPassed || 0) +
+      "</select></label><p>When this is Yes and no fees are due, the student's PRO can delete the account. It is never deleted automatically.</p>";
   else {
     html +=
-      (k === "Dates"
-        ? dateAudience(x)
-        : select("student", "Student", [
-            ["", "Select student"],
-            ...state.students.map((s) => [
-              s.id,
-              s.name + " #" + s.id,
-            ]),
-          ])) +
-      (k === "Exams"
-        ? academicField(
-            "semester",
-            "Semester",
-            "Semester",
-            x.semester || "",
-            true,
-          ) + academicField("title", "Subject", "Subject", x.title || "")
-        : field("title", "Title")) +
-      field("date", k === "Fees" ? "Due date" : "Date", "date");
-    if (k === "Fees")
+      select("student", "Student", [["", "Select student"], ...state.students.map(s => [s.id, s.name + " #" + s.id])]) + field("title", "Title") + field("date", "Due date", "date");
       html +=
         input("total", "Total (₹)", "number", (x.total || 0) / 100) +
         (id
@@ -647,22 +612,7 @@ function edit(id) {
               "Other",
             ]) +
             input("reference", "Reference", "text", "", true));
-    if (k === "Exams")
-      html +=
-        field("time", "Time", "time") +
-        select(
-          "result",
-          "Result",
-          ["Pending", "Passed", "Failed"].map((v) => [v, v]),
-        ) +
-        input("maximum", "Maximum marks", "number", x.maximum || 100) +
-        field("marks", "Marks scored", "number", true);
-    html += field(
-      "details",
-      k === "Exams" ? "Venue / notes" : "Details",
-      "text",
-      true,
-    );
+    html += field("details", "Details", "text", true);
   }
   popup(
     (id ? "Edit " : "Add ") + singular[k],
@@ -680,13 +630,15 @@ function delivery(res) {
   if (res.link)
     popup(
       "Share access link",
-      '<p>Email unavailable. Share this one-time link privately with the student. It expires in 24 hours.</p><input readonly value="' +
+      '<p>Email unavailable. Share this one-time link privately with the account holder. It expires in 24 hours.</p><input readonly value="' +
         esc(res.link) +
         '">' +
         btn("copy", "Copy link", "copy", "", "primary"),
     );
 }
 document.oninput = (e) => {
+  if (e.target.matches(".directory input")) return searchDirectory(e.target);
+  if (e.target.matches("#collect [name=payer]")) return findPayers();
   if (e.target.type === "search") {
     filter = e.target.value;
     list();
@@ -697,6 +649,21 @@ document.onclick = async (e) => {
   if (!el) return;
   const { act, id } = el.dataset;
   try {
+    if (act === "team") return showTeam();
+    if (act === "admit") return admitStudent();
+    if (act === "studentCard") return studentCard(id);
+    if (act === "collect") return collectDialog(id);
+    if (act === "choosePayer") return choosePayer(id);
+    if (act === "viewPro") {
+      page = "Students";
+      scope = "pro:" + id;
+      return render();
+    }
+    if (act === "member") return popup(id ? "Add PRO" : "Add staff",
+      hidden("role", id ? "pro" : "staff") + (id ? assignStaffField(id) : "") +
+      input("name","Full name") + input("phone","Mobile number (login)","tel"),
+      "teamMember","Create & invite");
+    if (act === "periodPreset") return presetPeriod(id);
     if (act === "applyPeriod" || act === "resetPeriod")
       return applyPeriod(act === "resetPeriod");
     if (
@@ -790,9 +757,7 @@ document.onclick = async (e) => {
         "rename",
         "newAcademic",
         "performance",
-        "backlogs",
         "pay",
-        "retake",
         "review",
         "life",
       ].includes(act)
@@ -802,6 +767,7 @@ document.onclick = async (e) => {
     }
     if (act === "close") pendingImport = null;
     if (act === "dataset" && admin) {
+      modal.close();
       rangeFrom = rangeTo = "";
       dateDrill = false;
       const next = state.sample ? await api("data") : sampleSchool(state.me);
@@ -837,6 +803,8 @@ document.onclick = async (e) => {
     }
     if (["notices", "readAll", "readOne"].includes(act))
       return await showNotices(act, id);
+    if (["results", "resultImport", "resultTemplate", "addResult", "removeResult"].includes(act))
+      return await resultAction(act, id);
     if (act === "notifySettings") return noticeSettings();
     if (act === "compose") return compose();
     if (act === "communications") return communications();
@@ -850,22 +818,7 @@ document.onclick = async (e) => {
         : {
             ...(admin ? { Student: audience(x) } : {}),
             Date: date(x.date),
-            ...(k === "Fees"
-              ? {
-                  Total: money(x.total),
-                  Paid: money(x.paid),
-                  Outstanding: money(x.total - x.paid),
-                }
-              : k === "Dates"
-                ? {}
-                : {
-                    Time: x.time,
-                    Result: x.result,
-                    Marks:
-                      x.result === "Pending"
-                        ? "Pending"
-                        : x.marks + " / " + x.maximum,
-                  }),
+            Total: money(x.total), Paid: money(x.paid), Outstanding: money(x.total - x.paid),
             Details: x.details || "—",
           };
       popup(
@@ -878,10 +831,10 @@ document.onclick = async (e) => {
                   "folder-open",
                   x.id,
                   "quick",
-                )
+                ) + btn("results", "Examination results", "clipboard-list", x.id, "quick")
               : "") +
             profile(x) +
-            (admin && !state.sample && !x.expired
+            (admin && !state.sample
               ? btn("life", "Change status", "user-round-cog", x.id, "quick")
               : "") +
             (!state.sample ? completion(x) + documentsPanel(x) : "") +
@@ -898,15 +851,11 @@ document.onclick = async (e) => {
                   "</b></div>",
               )
               .join("")) +
-          (k === "Fees"
-            ? paymentHistory(x)
-            : ["Results", "Exams"].includes(k)
-              ? examHistory(x)
-              : "") +
+          (k === "Fees" ? paymentHistory(x) : "") +
           (admin && !state.sample
             ? btn(
                 "modify",
-                "Edit " + singular[k === "Results" ? "Exams" : k],
+                "Edit " + singular[k],
                 "pencil",
                 k + ":" + id,
                 "primary wide",
@@ -924,6 +873,7 @@ document.onclick = async (e) => {
     }
     if (act === "login" || act === "forgot") login(act);
     if (act === "nav") {
+      modal.close();
       dateDrill = !!(
         admin &&
         page === "Dashboard" &&
@@ -934,7 +884,7 @@ document.onclick = async (e) => {
       scope = el.dataset.scope || "";
       filter = "";
       render();
-      if (e.detail === 0) $(".tabs .active").focus({ preventScroll: true });
+      if (e.detail === 0) $(".tabs .active")?.focus({ preventScroll: true });
       scrollTo(0, 0);
     }
     if (act === "quick") {
@@ -989,6 +939,7 @@ document.onclick = async (e) => {
           "<p>" +
           esc(state.me.phone) +
           "</p>" +
+          (admin ? adminTools() : "") +
           (admin ? btn("mobile", "Change mobile number", "phone") : "") +
           (admin && state.backup && !state.sample
             ? btn("backups", "Backups", "database-backup")
@@ -1011,17 +962,19 @@ document.onclick = async (e) => {
         "password",
       );
     if (act === "invite") delivery(await api("invite", { id }));
+    const deleteKind = admin ? page : "Students";
     if (act === "delete")
       popup(
-        "Delete " + singular[page === "Results" ? "Exams" : page] + "?",
+        "Delete " + singular[deleteKind] + "?",
+        (deleteKind === "Students" ? "<p><b>" + esc(person(+id)?.name || "") + "</b></p>" : "") +
         "<p>This permanently removes the record." +
-          (page === "Students"
+          (deleteKind === "Students"
             ? " Education records and documents will be deleted. Payment history and activity logs are retained."
             : "") +
           '</p><input type="hidden" name="id" value="' +
           id +
           '"><input type="hidden" name="kind" value="' +
-          page +
+          deleteKind +
           '">',
         "delete",
         "Delete",
@@ -1033,31 +986,44 @@ document.onclick = async (e) => {
 document.onsubmit = async (e) => {
   e.preventDefault();
   const form = e.target,
-    a = form.getAttribute("id"),
+    a = form.dataset.action || form.getAttribute("id"),
     data = Object.fromEntries(new FormData(form));
   if (a === "reset") data.token = reset;
   const button = form.querySelector(".primary");
   button.disabled = true;
   try {
+    if (a === "permissions") {
+      const enabled = data.level.split(",");
+      data.settings = Object.fromEntries(Object.keys(state.permissions[data.role]).map(key => [key, enabled.includes(key)]));
+      delete data.level;
+    }
     if ("targetCollege" in data) resolvePlacement(data);
     if (a === "document" || a === "issue")
       data.file = await readDocument(
         form.querySelector("#documentFile").files[0],
       );
+    if (a === "collect") await preparePayment(form, data);
+    if (a === "announce") data.files = await readAttachments(form.querySelector("#announcementFiles").files);
     if (form.photo !== undefined) data.photo = form.photo;
     if (a === "photo" && form.photo === undefined)
       throw Error("Choose a picture first.");
-    if (data.audience) data.student = data.audience === "college" ? "0" : data.audience;
-    if (a === "previewImport") {
+    if (a === "previewImport" || a === "previewResults") {
       const file = form.querySelector("#bulkFile").files[0];
       if (file.size > 2097152) throw Error("Choose a file under 2 MB.");
       data.format = file.name.split(".").pop().toLowerCase();
       data.file = await readDocument(file);
     }
-    const res = await api(a, a === "register" ? pendingImport : data);
+    const res = await api(a, a === "register" ? pendingImport : a === "importResults" ? pendingResults : data);
     modal.close();
     if (a === "previewImport" || a === "register")
       return await importResponse(a, data, res);
+    if (a === "previewResults" || a === "importResults")
+      return await resultResponse(a, data, res);
+    if (a === "saveResult" || a === "deleteResult") {
+      await refresh();
+      await showResults(data.student);
+      return;
+    }
     if (a === "institution") {
       useData(await api("data"), true);
       render();
@@ -1090,10 +1056,11 @@ document.onsubmit = async (e) => {
     }
     await refresh();
     delivery(res);
+    if (a === "permissions") toast("Permissions saved.");
     if (a === "backup") toast("Encrypted backup saved");
     if (a === "purgeCard") toast("Document removed");
     if (a === "announce") {
-      communications();
+      if (page !== "Announcements") communications();
       toast("Published to " + res.recipients + " students");
     }
     if (a === "preferences") toast("Notification settings saved");
@@ -1102,13 +1069,14 @@ document.onsubmit = async (e) => {
     if (["respond", "enquire"].includes(a)) inbox();
     if (a === "academic") academics();
     if (a === "review") reviews();
+    if (a === "collect") paymentSaved(res.receipt);
     if (a === "payment")
       popup(
         "Payment recorded",
         receiptLink(state.payments.find((x) => x.id === res.receipt)),
       );
     if (a === "plan") toast("Instalments created");
-    if (a === "lifecycle" || a === "retake") toast("Changes saved");
+    if (a === "lifecycle") toast("Changes saved");
     if (["document", "removeDocument", "personal"].includes(a))
       toast("Profile updated");
   } catch (err) {
@@ -1117,9 +1085,6 @@ document.onsubmit = async (e) => {
     button.disabled = false;
   }
 };
-function finishIntro() {
-  $("#school-intro")?.classList.add("ready");
-}
 if (reset) {
   login("reset");
   finishIntro();

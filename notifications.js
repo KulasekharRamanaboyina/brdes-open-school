@@ -10,16 +10,22 @@ function install({
   env = process.env,
   send = fetch,
   persist,
+  fileType,
+  sealDocument,
 }) {
   db.exec(`
 CREATE TABLE IF NOT EXISTS preferences(student INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,phone TEXT,sms INTEGER,whatsapp INTEGER);
 CREATE TABLE IF NOT EXISTS announcements(id INTEGER PRIMARY KEY AUTOINCREMENT,collegeId INTEGER REFERENCES colleges, title TEXT,body TEXT,created INTEGER);
+CREATE TABLE IF NOT EXISTS announcement_files(id INTEGER PRIMARY KEY AUTOINCREMENT,announcement INTEGER NOT NULL REFERENCES announcements ON DELETE CASCADE,name TEXT NOT NULL,mime TEXT NOT NULL,body BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS files_by_post ON announcement_files(announcement);
 CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,student INTEGER REFERENCES users ON DELETE CASCADE, uniqueKey TEXT, title TEXT,body TEXT,created INTEGER,seen INTEGER,recordId INTEGER,announcement INTEGER REFERENCES announcements, UNIQUE(student,uniqueKey));
 CREATE TABLE IF NOT EXISTS deliveries(notice INTEGER REFERENCES notices ON DELETE CASCADE,channel TEXT,status TEXT,PRIMARY KEY(notice,channel));
 CREATE INDEX IF NOT EXISTS notices_by_student ON notices(student,id);
 CREATE INDEX IF NOT EXISTS notices_by_post ON notices(announcement);
 CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
 `);
+  if (!all("PRAGMA table_info(notices)").some((c) => c.name === "receipt"))
+    db.exec("ALTER TABLE notices ADD COLUMN receipt INTEGER");
   const enabled = !!(
     env.TWILIO_ACCOUNT_SID &&
     env.TWILIO_AUTH_TOKEN &&
@@ -30,16 +36,16 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
     whatsapp: !!(enabled && env.TWILIO_WHATSAPP_FROM && env.TWILIO_CONTENT_SID),
   };
   const active =
-    "role='student' AND expired=0 AND life NOT IN ('Suspended','Discontinued')";
+    "role='student' AND life NOT IN ('Suspended','Discontinued')";
   const preferences = (u) =>
     one(
       "SELECT sms,whatsapp FROM preferences WHERE student=? AND phone=?",
       u.id,
       u.phone,
     ) || { sms: 0, whatsapp: 0 };
-  function notify(u, key, title, body, record = null, announcement = null) {
+  function notify(u, key, title, body, record = null, announcement = null, receipt = null) {
     const result = run(
-      "INSERT INTO notices(student,uniqueKey,title,body,created,recordId,announcement) VALUES(?,?,?,?,?,?,?) ON CONFLICT(student,uniqueKey) DO NOTHING",
+      "INSERT INTO notices(student,uniqueKey,title,body,created,recordId,announcement,receipt) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(student,uniqueKey) DO NOTHING",
       u.id,
       key,
       title,
@@ -47,6 +53,7 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
       Date.now(),
       record,
       announcement,
+      receipt,
     );
     if (!result.changes) return;
     const prefs = preferences(u);
@@ -62,16 +69,13 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
     return (
       r.title +
       " · " +
-      (r.kind === "Fees"
-        ? "INR " + ((r.total - r.paid) / 100).toFixed(2) + " due " + r.date
-        : r.date + " at " + r.time)
+      "INR " + ((r.total - r.paid) / 100).toFixed(2) + " due " + r.date
     );
   }
   function reminders(day = today()) {
     const records = all(
-      `SELECT r.*,p.phone FROM records r JOIN profiles p ON r.student=p.id WHERE ${active} AND ((r.kind='Fees' AND r.total>r.paid) OR (r.kind='Exams' AND r.result='Pending' AND r.date>=?))
+      `SELECT r.*,p.phone FROM records r JOIN profiles p ON r.student=p.id WHERE ${active} AND r.kind='Fees' AND r.total>r.paid
         AND NOT EXISTS(SELECT 1 FROM notices WHERE student=r.student AND uniqueKey=r.id||'/'||r.date||'/'||?)`,
-      day,
       day,
     );
     for (const r of records) {
@@ -93,16 +97,54 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
       notify(
         { id: r.student, phone: r.phone },
         [r.id, r.date, day].join("/"),
-        (fee ? (days < 0 ? "Fee " : "Fee due ") : "Exam ") + when,
+        (days < 0 ? "Fee " : "Fee due ") + when,
         reminderBody(r),
         r.id,
       );
     }
   }
+  // Files travel as base64 JSON, so the total must stay under the 7 MB request limit.
+  function readFiles(files = []) {
+    check(Array.isArray(files) && files.length <= 5, "Attach up to 5 files.");
+    let total = 0;
+    return files.map((f) => {
+      const bytes = Buffer.from(String(f?.file || ""), "base64");
+      total += bytes.length;
+      check(total <= 5 * 1024 * 1024, "Attachments can total up to 5 MB.");
+      const mime = fileType(bytes);
+      check(mime, "Attach only PDF, JPEG or PNG files.");
+      const base = String(f.name || "")
+        .replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ")
+        .replace(/\.[^.]*$/, "")
+        .trim()
+        .slice(0, 100);
+      const ext = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png" }[mime];
+      return { name: (base || "Attachment") + ext, mime, bytes };
+    });
+  }
+  // Admins can open every attachment, students only those sent to them.
+  const visibleFile =
+    "(? OR announcement IN (SELECT announcement FROM notices WHERE student=?))";
+  function attachments(u) {
+    return all(
+      "SELECT id,announcement,name,mime FROM announcement_files WHERE " + visibleFile + " ORDER BY id",
+      Number(u.role === "admin"),
+      u.id,
+    );
+  }
+  function attachment(u, id) {
+    return one(
+      "SELECT *,announcement student,'announcement' kind FROM announcement_files WHERE id=? AND " + visibleFile,
+      id,
+      Number(u.role === "admin"),
+      u.id,
+    );
+  }
   function data(u) {
     if (u.role === "admin")
       return {
         channels,
+        attachments: attachments(u),
         announcements: all(
           `SELECT a.*,c.college,(SELECT count(*) FROM notices WHERE announcement=a.id) recipients,(SELECT count(*) FROM notices WHERE announcement=a.id AND seen IS NOT NULL) readers FROM announcements a JOIN colleges c ON c.id=a.collegeId ORDER BY a.id DESC`,
         ),
@@ -112,9 +154,10 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
       };
     return {
       channels,
+      attachments: attachments(u),
       preferences: preferences(u),
       notices: all(
-        "SELECT id,title,body,created,seen,recordId,announcement FROM notices WHERE student=? ORDER BY id DESC",
+        "SELECT id,title,body,created,seen,recordId,announcement,receipt FROM notices WHERE student=? AND (recordId IS NULL OR recordId IN (SELECT id FROM records WHERE kind='Fees')) ORDER BY id DESC",
         u.id,
       ),
     };
@@ -133,13 +176,14 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
             "SELECT id FROM colleges WHERE id=? AND archived=0 AND universityArchived=0",
             collegeId,
           ),
-        "Choose an active college and enter a title and message.",
+        "Choose an active institution and enter a title and message.",
       );
+      const files = readFiles(b.files);
       const audience = all(
         "SELECT id,phone FROM profiles WHERE collegeId=? AND " + active,
         collegeId,
       );
-      check(audience.length, "No eligible students at this college.");
+      check(audience.length, "No eligible students at this institution.");
       db.exec("BEGIN IMMEDIATE");
       try {
         const post = run(
@@ -149,6 +193,14 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
           body,
           Date.now(),
         ).lastInsertRowid;
+        for (const f of files)
+          run(
+            "INSERT INTO announcement_files(announcement,name,mime,body) VALUES(?,?,?,?)",
+            post,
+            f.name,
+            f.mime,
+            sealDocument(f.bytes, post, "announcement"),
+          );
         for (const student of audience)
           notify(student, "post/" + post, title, body, null, post);
         ops.log(
@@ -226,7 +278,7 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
           if (
             !r ||
             n.uniqueKey !== [r.id, r.date, today()].join("/") ||
-            (r.kind === "Fees" ? r.total <= r.paid : r.result !== "Pending")
+            r.kind !== "Fees" || r.total <= r.paid
           ) {
             status("Skipped");
             continue;
@@ -313,7 +365,7 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
           .set("X-Accel-Buffering", "no")
           .flushHeaders();
       const id = one(
-        "SELECT max(id) id FROM notices WHERE student=? AND seen IS NULL",
+        "SELECT max(id) id FROM notices WHERE student=? AND (recordId IS NULL OR recordId IN (SELECT id FROM records WHERE kind='Fees')) AND seen IS NULL",
         u.id,
       ).id;
       if (id > last) {
@@ -325,6 +377,6 @@ CREATE INDEX IF NOT EXISTS pending_messages ON deliveries(status,notice);
     r.on("close", () => clearInterval(timer));
     update();
   }
-  return { action, data, tick, stream, deliver, reminders };
+  return { action, notify, attachment, data, tick, stream, deliver, reminders };
 }
 module.exports = install;

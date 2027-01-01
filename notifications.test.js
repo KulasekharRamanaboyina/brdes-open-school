@@ -5,7 +5,7 @@ const run = (s, ...p) => db.prepare(s).run(...p),
   all = (s, ...p) => db.prepare(s).all(...p);
 db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,phone TEXT);
 INSERT INTO users VALUES(1,'9000000000');
-CREATE VIEW profiles AS SELECT *,0 expired,'Active' life,'student' role FROM users;
+CREATE VIEW profiles AS SELECT *,'Active' life,'student' role FROM users;
 CREATE TABLE records(id INTEGER PRIMARY KEY,student INTEGER,kind TEXT,date TEXT,total INTEGER,paid INTEGER,result TEXT,title TEXT,time TEXT);
 INSERT INTO records VALUES(1,1,'Fees','2030-01-10',10000,3000,NULL,'Tuition',''),(2,1,'Exams','2030-01-10',NULL,NULL,'Pending','English','10:30');`);
 let day = "2030-01-03";
@@ -35,10 +35,10 @@ async function test() {
   service.action("preferences", u, { sms: "yes", whatsapp: "yes" });
   service.reminders();
   service.reminders();
-  assert.equal(service.data(u).notices.length, 2);
+  assert.equal(service.data(u).notices.length, 1);
   await service.deliver();
   await service.deliver();
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 2);
   assert(
     sent.some(
       (x) => x.To === "whatsapp:+919000000000" && x.ContentSid === "HX",
@@ -49,12 +49,12 @@ async function test() {
     day = "2030-01-" + d;
     service.reminders();
   }
-  assert.equal(service.data(u).notices.length, 10);
+  assert.equal(service.data(u).notices.length, 6);
   run("UPDATE records SET paid=total");
   await service.deliver();
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 2);
   service.reminders("2030-01-24");
-  assert.equal(service.data(u).notices.length, 10);
+  assert.equal(service.data(u).notices.length, 6);
   console.log(
     "PASS reminders, deduplication, paid suppression and mock SMS/WhatsApp",
   );

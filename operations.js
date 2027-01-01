@@ -31,11 +31,9 @@ function install({ db, run, one, all, check, mobile }) {
  CREATE INDEX IF NOT EXISTS payment_account ON payments(student,fee);
  CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY AUTOINCREMENT,actor INTEGER,action TEXT,detail TEXT,stamp INTEGER);
  INSERT OR IGNORE INTO academics(kind,name) SELECT 'Batch',batch FROM users WHERE batch!='';
- INSERT OR IGNORE INTO academics(kind,name) SELECT 'Subject',title FROM records WHERE kind='Exams';
  INSERT INTO payments(student,fee,amount,method,studentName,admission,college,title,balance)
  SELECT r.student,r.id,r.paid,'Opening balance',u.name,u.admissionNumber,c.college,r.title,r.total-r.paid FROM records r JOIN users u ON u.id=r.student LEFT JOIN colleges c ON c.id=u.collegeId
  WHERE r.kind='Fees' AND r.paid>0 AND NOT EXISTS(SELECT 1 FROM payments WHERE fee=r.id);
- UPDATE records SET backlog=1 WHERE kind='Exams' AND result='Failed';
  `);
   function atomic(fn) {
     db.exec("BEGIN IMMEDIATE");
@@ -59,7 +57,7 @@ function install({ db, run, one, all, check, mobile }) {
   }
   function revoke() {
     run(
-      "DELETE FROM sessions WHERE user IN (SELECT id FROM profiles WHERE expired=1 OR life IN ('Suspended','Discontinued'))",
+      "DELETE FROM sessions WHERE user IN (SELECT id FROM profiles WHERE life IN ('Suspended','Discontinued'))",
     );
   }
   function payment(
@@ -108,7 +106,7 @@ function install({ db, run, one, all, check, mobile }) {
       request,
     ).lastInsertRowid;
   }
-  function record({ args, id, fee, exam, b, str, actor }) {
+  function record({ args, id, b, str, actor }) {
     return atomic(() => {
       const old = id ? one("SELECT * FROM records WHERE id=?", id) : null;
       if (id)
@@ -117,54 +115,17 @@ function install({ db, run, one, all, check, mobile }) {
           "Record changed. Refresh and try again.",
         );
       const requested = args[6];
-      if (fee) {
+      check(
+        !old || old.student === args[0],
+        "A fee cannot be transferred to another student.",
+      );
+      args[6] = old?.paid || 0;
+      if (old && b.paid === undefined)
         check(
-          !old || old.student === args[0],
-          "A fee cannot be transferred to another student.",
+          old.paid <= args[5],
+          "Total cannot be lower than the payments already recorded.",
         );
-        args[6] = old?.paid || 0;
-        if (old && b.paid === undefined)
-          check(
-            old.paid <= args[5],
-            "Total cannot be lower than the payments already recorded.",
-          );
-      }
-      if (exam) {
-        check(
-          !old || old.student === args[0],
-          "An exam cannot be transferred to another student.",
-        );
-        const semester = str("semester");
-        for (const [kind, name] of [
-          ["Subject", args[2]],
-          ["Semester", semester],
-        ])
-          if (name) {
-            const entry = one(
-              "SELECT * FROM academics WHERE kind=? AND name=?",
-              kind,
-              name,
-            );
-            check(
-              !entry?.archived ||
-                name === (kind === "Subject" ? old?.title : old?.semester),
-              kind + " is archived.",
-            );
-            run(
-              "INSERT OR IGNORE INTO academics(kind,name) VALUES(?,?)",
-              kind,
-              name,
-            );
-          }
-        args.push(
-          semester,
-          Number(
-            args[8] === "Failed" || (old?.backlog && args[8] !== "Passed"),
-          ),
-        );
-      } else args.push("", 0);
-      const cols =
-        "student,kind,title,date,details,total,paid,time,result,marks,maximum,collegeId,semester,backlog";
+      const cols = "student,kind,title,date,details,total,paid";
       if (id)
         run(
           "UPDATE records SET " +
@@ -185,7 +146,7 @@ function install({ db, run, one, all, check, mobile }) {
             ")",
           ...args,
         ).lastInsertRowid;
-      if (fee && b.paid !== undefined && requested !== args[6]) {
+      if (b.paid !== undefined && requested !== args[6]) {
         const delta = requested - args[6];
         const pid = payment(
           id,
@@ -212,13 +173,8 @@ function install({ db, run, one, all, check, mobile }) {
         Number(admin),
         session.id,
       ),
-      attempts: all(
-        "SELECT * FROM attempts WHERE ? OR student=? ORDER BY id DESC",
-        Number(admin),
-        session.id,
-      ),
       academics: admin
-        ? all("SELECT * FROM academics ORDER BY kind,name")
+        ? all("SELECT * FROM academics WHERE kind='Batch' ORDER BY name")
         : undefined,
     };
   }
@@ -362,7 +318,6 @@ function install({ db, run, one, all, check, mobile }) {
         "review",
         "payment",
         "lifecycle",
-        "retake",
       ].includes(a)
     )
       return;
@@ -441,7 +396,7 @@ function install({ db, run, one, all, check, mobile }) {
           name = str("name"),
           old = one("SELECT * FROM academics WHERE id=?", id);
         check(
-          ["Semester", "Subject", "Batch"].includes(k) &&
+          k === "Batch" &&
             (!id || old?.kind === k),
         );
         if (id && ["archive", "restore"].includes(b.mode)) {
@@ -468,16 +423,6 @@ function install({ db, run, one, all, check, mobile }) {
             if (k === "Batch")
               run(
                 "UPDATE users SET batch=? WHERE batch=? COLLATE NOCASE",
-                name,
-                old.name,
-              );
-            else
-              run(
-                "UPDATE records SET " +
-                  (k === "Subject" ? "title" : "semester") +
-                  "=? WHERE kind='Exams' AND " +
-                  (k === "Subject" ? "title" : "semester") +
-                  "=? COLLATE NOCASE",
                 name,
                 old.name,
               );
@@ -526,9 +471,8 @@ function install({ db, run, one, all, check, mobile }) {
           old &&
             ["Active", "Suspended", "Completed", "Discontinued"].includes(
               next,
-            ) &&
-            !old.expired,
-          "Expiry is determined by fees, exams and certificate receipt.",
+            ),
+          "Choose a valid student status.",
         );
         run("UPDATE users SET life=? WHERE id=?", next, id);
         summary =
@@ -623,41 +567,11 @@ function install({ db, run, one, all, check, mobile }) {
           " · INR " +
           amount / 100;
       }
-      if (a === "retake") {
-        const exam = one(
-          "SELECT * FROM records WHERE kind='Exams' AND id=?",
-          id,
-        );
-        check(
-          exam?.result === "Failed" &&
-            validDate(str("date")) &&
-            str("date") >= exam.date &&
-            /^([01]\d|2[0-3]):[0-5]\d$/.test(str("time")),
-          "Check the failed exam and retake date.",
-        );
-        run(
-          "INSERT INTO attempts(exam,student,date,marks,maximum,result) VALUES(?,?,?,?,?,?)",
-          id,
-          exam.student,
-          exam.date,
-          exam.marks,
-          exam.maximum,
-          exam.result,
-        );
-        run(
-          "UPDATE records SET result='Pending',backlog=1,marks=0,date=?,time=?,details=? WHERE id=?",
-          str("date"),
-          str("time"),
-          str("details"),
-          id,
-        );
-        summary = "Exam #" + id + " · Retake " + str("date");
-      }
       log(actor, a, summary);
       revoke();
       return out;
     });
   }
-  return { record, log, action, data, revoke };
+  return { record, log, action, data, revoke, payment, atomic };
 }
 module.exports = { install, today, validDate };

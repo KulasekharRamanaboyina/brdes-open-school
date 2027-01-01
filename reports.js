@@ -13,7 +13,13 @@ const columns = [
   "email",
   "admitted",
 ];
-async function readImport(b, check) {
+const studentImport = {
+  columns,
+  required: columns.slice(0, 5),
+  hint: "Use the template headers. Name, phone, university, college and course are required.",
+  maxRows: 500,
+};
+async function readImport(b, check, { columns, required, hint, maxRows } = studentImport) {
   const buf = Buffer.from(String(b.file || ""), "base64");
   check(
     buf.length && buf.length <= 2 * 1024 * 1024,
@@ -32,8 +38,8 @@ async function readImport(b, check) {
       await book.xlsx.load(buf);
       const sheet = book.worksheets[0];
       check(
-        sheet.rowCount <= 501 && sheet.columnCount <= 20,
-        "Use up to 500 students and 20 columns.",
+        sheet.rowCount <= maxRows + 1 && sheet.columnCount <= 20,
+        "Use up to " + maxRows + " rows and 20 columns.",
       );
       sheet.eachRow((row) => {
         const values = [];
@@ -66,10 +72,10 @@ async function readImport(b, check) {
     ),
   );
   check(
-    columns.slice(0, 5).every((k) => headers.includes(k)) &&
+    required.every((k) => headers.includes(k)) &&
       !headers.includes(undefined) &&
       new Set(headers).size === headers.length,
-    "Use the template headers. Name, phone, university, college and course are required.",
+    hint,
   );
   return rows.map((row) => {
     check(
@@ -95,7 +101,7 @@ async function workbook(r, name, tables) {
           ...rows.slice(0, 200).map((row) => String(row[i] ?? "").length + 3),
         ),
       ),
-      style: { numFmt: name === "Template" ? "@" : "General" },
+      style: { numFmt: name.endsWith("Template") ? "@" : "General" },
     }));
     sheet.addRows(rows);
     const header = sheet.getRow(1);
@@ -261,8 +267,6 @@ function pdf(r, name, title, sections, options = {}) {
       "Monthly trends": [0.38, 0.29, 0.33],
       Students: [0.22, 0.18, 0.16, 0.26, 0.18],
       Transactions: [0.1, 0.18, 0.24, 0.28, 0.2],
-      Exams: [0.25, 0.18, 0.26, 0.16, 0.15],
-      "Published results": [0.36, 0.24, 0.2, 0.2],
     }[label] || [0.32, 0.68];
     const widthsUsed = headers.length === 2 ? [0.32, 0.68] : widths;
     const amount = (j) => headers[j]?.includes("INR");
@@ -481,56 +485,14 @@ async function reportWorkbook(r, tables, scope) {
   );
 }
 const rupees = (n) => (n / 100).toFixed(2);
-async function download({ q, r, user, one, all, check, ops, persist }) {
+async function download({ q, r, user, one, all, check, ops, persist, receipt: p }) {
   const type = q.params.type,
     id = Number(q.params.id);
-  if (type === "semester") {
-    const record = one(
-      "SELECT student,semester FROM records WHERE id=? AND kind='Exams' AND student=? AND result!='Pending'",
-      id,
-      user.id,
-    );
-    if (!record) return r.sendStatus(404);
-    const exams = all(
-      "SELECT * FROM records WHERE student=? AND kind='Exams' AND coalesce(semester,'')=? AND result!='Pending' ORDER BY date,id",
-      user.id,
-      record.semester || "",
-    );
-    return pdf(r, "Marks-" + id, "Unofficial marksheet", [
-      [
-        record.semester || "Semester unassigned",
-        ["Student", "Details"],
-        [
-          ["Name", user.name],
-          ["Admission number", user.admissionNumber || "-"],
-          ["University", user.university || "-"],
-          ["College", user.college || "-"],
-          ["Course", user.course || "-"],
-        ],
-      ],
-      [
-        "Published results",
-        ["Subject", "Exam date", "Marks", "Result"],
-        exams.map((x) => [
-          x.title,
-          x.date,
-          x.marks + " / " + x.maximum,
-          x.result,
-        ]),
-      ],
-    ]);
-  }
   if (type === "receipt") {
-    const p = one(
-      "SELECT * FROM payments WHERE id=? AND (student=? OR ?)",
-      id,
-      user.id,
-      Number(user.role === "admin"),
-    );
-    if (!p || !p.paidOn || p.amount <= 0) return r.sendStatus(404);
+    if (!p) return r.sendStatus(404);
     return pdf(
       r,
-      "Receipt-" + id,
+      "Receipt-" + p.id,
       "Fee payment receipt",
       [
         [
@@ -547,9 +509,12 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
           ["Detail", "Value"],
           [
             ["Payment date", formattedDate(p.paidOn)],
-            ["Fee / instalment", p.title],
-            ["Payment method", p.method],
-            ["Reference", p.reference || "-"],
+            ...p.rows.map((x) => [
+              "Fee / instalment",
+              x.title + (p.rows.length > 1 ? " - INR " + rupees(x.amount) : ""),
+            ]),
+            ["Payment mode", p.method],
+            [p.method === "Online" ? "UTR / reference" : "Reference", p.reference || (p.proof ? "Payment proof on file" : "-")],
           ],
         ],
       ],
@@ -602,14 +567,10 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
   const payments = all("SELECT * FROM payments ORDER BY id DESC").filter(
     (p) => within(p.paidOn) && (people.has(p.student) || (!id && !uni)),
   );
-  const exams = all("SELECT * FROM records WHERE kind='Exams'").filter(
-    (x) => people.has(x.student) && within(x.date),
-  );
-  const status = (p) => (p.expired ? "Expired" : p.life);
   const students = profiles.map((p) => [
     p.name,
     p.admissionNumber,
-    status(p),
+    p.life,
     p.college,
     rupees(p.balance),
   ]);
@@ -619,13 +580,6 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
     p.studentName,
     p.title,
     rupees(p.amount),
-  ]);
-  const marks = exams.map((x) => [
-    people.get(x.student).name,
-    x.semester,
-    x.title,
-    x.result,
-    x.result === "Pending" ? "-" : x.marks + "/" + x.maximum,
   ]);
   const months = new Map();
   function month(d) {
@@ -646,7 +600,6 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
       students,
     ],
     ["Transactions", ["Entry", "Date", "Student", "Fee", "Amount INR"], tx],
-    ["Exams", ["Student", "Semester", "Subject", "Result", "Marks"], marks],
   ];
   ops.log(
     user.id,
@@ -663,7 +616,6 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
           "NET COLLECTIONS",
           cash(payments.reduce((sum, p) => sum + p.amount, 0)),
         ],
-        ["EXAM RECORDS", String(exams.length)],
       ],
     });
   sections[1][1].push("University", "Batch", "Course", "Group", "Admitted");
@@ -677,4 +629,4 @@ async function download({ q, r, user, one, all, check, ops, persist }) {
       row[i === 0 ? 2 : 4] = Number(row[i === 0 ? 2 : 4]);
   return reportWorkbook(r, sections, scope);
 }
-module.exports = { download, readImport };
+module.exports = { download, readImport, workbook };
