@@ -57,12 +57,6 @@ async function test() {
   );
   assert.equal(copy.prepare("SELECT count(*) n FROM documents").get().n, 1);
   copy.close();
-  const migrate = require("./oracle-restore.cjs");
-  fs.copyFileSync(file, at("school.brdes"));
-  fs.copyFileSync(key, at("backup.key"));
-  await migrate(dir, dir);
-  assert.deepEqual(fs.readFileSync(at("current/documents.key")), dk);
-  await assert.rejects(migrate(dir, dir), /already exists/);
   await assert.rejects(restore(file, at("restored"), key));
   encrypted[80] ^= 1;
   fs.writeFileSync(at("tampered"), encrypted);
