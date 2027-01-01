@@ -4,6 +4,8 @@
 !operations.js
 !reports.js
 !services.js
+!results.js
+!payments.js
 !notifications.js
 !backup.js
 !public/
