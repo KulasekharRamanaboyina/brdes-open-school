@@ -201,7 +201,10 @@ function matchesScope(x) {
   if (!scope) return true;
   if (scope.startsWith("Course · "))
     return x.course === scope.slice("Course · ".length);
+  if (scope.startsWith("pro:")) return x.managerId === +scope.slice(4);
   switch (scope) {
+    case "Paid":
+      return x.total <= x.paid;
     case "Active":
       return lifeOf(x) === "Active";
     case "Deletable":

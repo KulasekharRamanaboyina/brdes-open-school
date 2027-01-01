@@ -319,7 +319,7 @@ async function test() {
   await click("close");
   for (const [tab, count] of [["Staff", 2], ["PRO", 3]]) {
     await p.click('.tabs [data-id="' + tab + '"]');
-    assert.equal(await p.locator(".content .team-card").count(), count);
+    assert.equal(await p.locator(".content .people-list > li").count(), count);
     await width();
   }
   await p.click('.content [data-act="member"]');
@@ -466,11 +466,13 @@ async function test() {
   await pro.ctx.reload();
   await pro.ctx.waitForSelector(".hero");
   await pro.ctx.click('.tabs [data-id="Students"]');
-  await pro.ctx.waitForSelector('[data-act="delete"]');
-  assert.equal(await pro.ctx.locator('[data-act="delete"]').count(), 1);
+  // On phones a row's actions are in its slide-up menu.
+  await pro.ctx.click('.people-list li:has([data-act="delete"]) [data-act="more"]');
+  await pro.ctx.waitForSelector('dialog [data-act="delete"]');
+  assert.equal(await pro.ctx.locator('.people-list [data-act="delete"]').count(), 1);
   await pro.ctx.waitForSelector("#school-intro", {state:"detached"});
   if (process.env.SHOT) await pro.ctx.screenshot({path:process.env.SHOT.replace(".png","-pro.png"),fullPage:true});
-  await pro.ctx.click('[data-act="delete"]');
+  await pro.ctx.click('dialog [data-act="delete"]');
   assert.match(await pro.ctx.innerText("dialog"), /Team student/);
   await pro.ctx.click("dialog .primary");
   await pro.ctx.waitForFunction(() => !state.students.some(s => s.name === "Team student"));
@@ -552,7 +554,8 @@ async function test() {
   await pro.ctx.click('.tabs [data-id="Fees"]');
   assert(await pro.ctx.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.SHOT) await pro.ctx.screenshot({path:process.env.SHOT.replace(".png","-fees.png")});
-  await pro.ctx.click('[data-act="ledger"]');
+  await pro.ctx.click('.list-bar [data-act="more"]');
+  await pro.ctx.click('dialog [data-act="ledger"]');
   await pro.ctx.waitForSelector('dialog [href="/files/proof/' + proven.receipt + '"]');
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT.replace(".png","-receipt.pdf"), await (await payerPage.request.get(base + "/files/receipt/" + number)).body());
   // A PRO cannot mark examinations as passed.

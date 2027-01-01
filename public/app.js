@@ -5,7 +5,11 @@ const $ = (s) => document.querySelector(s),
 const finishIntro = (() => {
   const intro = $("#school-intro"),
     status = $(".intro-status"),
-    say = (text) => (status.textContent = text);
+    say = (text) => {
+      // Phones show the status only from here on.
+      intro.classList.add("slow");
+      status.textContent = text;
+    };
   const waits = [
     setTimeout(() => say("Still connecting. Please wait…"), 5000),
     setTimeout(() => {
@@ -220,6 +224,8 @@ const labels = {
 };
 const btn = (act, label, ic, id = "", cl = "") =>
   `<button type="button" data-act="${act}" data-id="${id}" class="${cl}" aria-label="${label}">${accountIcons[act] ? `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${accountIcons[act]}</svg>` : icon(ic)}<span>${label}</span></button>`;
+// Phones show overdue amounts in red.
+const lateNote = (note) => /^₹.* overdue$|^Overdue since/.test(note) ? " late" : "";
 const rows = k => state.records.filter(x => x.kind === k);
 const person = (id) => state.students.find((s) => s.id === id);
 const today = () =>
@@ -250,6 +256,10 @@ function render() {
   const alerts = admin || team
     ? []
     : [
+        // Announcements come first so unpaid fees do not hide them.
+        ...state.notices
+          .filter((n) => n.announcement && !n.seen)
+          .map((n) => n.title + " · " + n.body),
         ...rows("Fees")
           .filter((x) => x.total > x.paid)
           .map(
@@ -260,16 +270,13 @@ function render() {
               " due " +
               date(x.date),
           ),
-        ...state.notices
-          .filter((n) => n.announcement && !n.seen)
-          .map((n) => n.title + " · " + n.body),
       ];
   main.className = "app";
   main.innerHTML = `<nav aria-label="School navigation"><div class="brand">${logo}<strong>BRDES<em>Open School</em></strong></div><div class="tabs">${nav.map(tab).join("")}</div>
  ${admin || team ? "" : `<div class="bottom">${btn("password", "Change password", "key-round")}${btn("logout", "Sign out", "log-out")}</div>`}</nav>
  <section class="work"><header><span class="mobile-brand">${logo}</span><h2>${menuLabel(page)}</h2>${admin || team ? "" : bell()}<button type="button" data-act="account" aria-label="My account">${avatar(me)}<span>${admin ? "Admin" : esc(me.name.split(" ")[0])}</span></button></header>
  ${alerts.length ? `<div class="alert">${btn("notices", "View notifications", "megaphone", "", "tiny")}<div><span style="animation-duration:${Math.max(14, alerts.join("").length / 10)}s;animation-play-state:${paused ? "paused" : "running"}">${esc(alerts.join("　　 •　　 "))}</span></div>${btn("pause", paused ? "Play" : "Pause", paused ? "play" : "pause", "", "tiny")}</div>` : ""}
- <div class="content"></div></section>`;
+ <div class="content" data-page="${page}"></div></section>`;
   content();
   setupDock();
 }
@@ -355,7 +362,7 @@ function content() {
       ? `
  <div class="hero"><div><h2>${admin ? (state.sample ? "Sample data (read only)" : "Admissions overview") : "Welcome, " + esc(me.name.split(" ")[0]) + "!"}</h2><p>${admin ? periodLabel() : esc(me.course) + " · Student #" + me.id + " / " + date(today())}</p>${admin && !state.sample ? '<div class="hero-actions">' + btn("quick", "Add student", "user-plus", "Students") + btn("quick", "Add fee", "wallet", "Fees") + btn("compose", "Announce", "megaphone") + "</div>" : ""}</div><img src="/campus.svg" alt=""></div>
  ${admin ? periodControls() : ""}
- <div class="stats">${stats.map(([v, l, note], i) => `<button class="metric" data-act="nav" data-id="${targets[i][0]}" data-scope="${targets[i][1] || ""}">${icon((admin ? ["users", "wallet", "clock", "user-round-check"] : ["wallet", "award"])[i])}<strong>${v}</strong>${l}<span class="note">${note}</span>${icon("arrow-up-right")}</button>`).join("")}</div>
+ <div class="stats">${stats.map(([v, l, note], i) => `<button class="metric" data-act="nav" data-id="${targets[i][0]}" data-scope="${targets[i][1] || ""}">${icon((admin ? ["users", "wallet", "clock", "user-round-check"] : ["wallet", "award"])[i])}<strong>${v}</strong>${l}<span class="note${lateNote(note)}">${note}</span>${icon("arrow-up-right")}</button>`).join("")}</div>
  ${admin ? "" : serviceLinks()}
  <div class="grid ${admin ? "" : "student-grid"}">${
    admin
@@ -373,7 +380,15 @@ function content() {
           "</article>" +
           documentsPanel(me) +
           profile(me)
-        : `<div class="line"><input type="search" placeholder="Search records" value="${esc(filter)}">${admin && !state.sample ? btn("add", "Add " + singular[page], "plus", "", "primary") : ""}</div>${scope ? btn("clear", esc(scope) + " · Clear filter", "x", "", "chip") : ""}<article id="list"></article>`;
+        : listBar(
+            searchBox("Search", "Search " + page.toLowerCase(), filter),
+            state.sample ? "" : page === "Fees" ? feeTools() : admin ? btn("team", "Admissions team", "users") : "",
+            admin && !state.sample ? btn("add", "Add " + singular[page], "plus", "", "primary") : "",
+          ) +
+          filterChips(listFilters[page]) +
+          (scope && !listFilters[page][scope] && !scope.startsWith("pro:")
+            ? btn("clear", esc(scope) + " · Clear filter", "x", "", "chip") : "") +
+          '<ul id="list" class="people-list" aria-label="' + menuLabel(page) + '"></ul>';
   if (admin && page !== "Dashboard") {
     const context = [
       dateDrill && periodLabel(),
@@ -388,11 +403,7 @@ function content() {
         btn("nav", esc(context.join(" · ")), "arrow-left", "Dashboard", "chip"),
       );
   }
-  if (admin && page === "Students" && !state.sample)
-    $("#list").insertAdjacentHTML("beforebegin", teamSummary());
   if ($("#list")) list();
-  if (page === "Fees" && !state.sample)
-    $("#list").insertAdjacentHTML("beforebegin", feeTools());
   draw();
 }
 const empty = "<p>No records to display.</p>",
@@ -475,9 +486,32 @@ function list() {
           .toLowerCase()
           .includes(filter.toLowerCase()),
       )
-      .map((x) => row(page, x))
-      .join("") || empty;
+      .map((x) => listItem(page, x))
+      .join("") || '<li class="list-empty">Nothing to show here.</li>';
   draw();
+}
+function listItem(k, x) {
+  const open = ["detail", x.id, k];
+  const tools = admin && !state.sample
+    ? (k === "Students" ? btn("invite", "Send access link", "send", x.id, "tiny") : "") +
+      btn("edit", "Edit", "pencil", x.id, "tiny") + btn("delete", "Delete", "trash-2", x.id, "tiny danger")
+    : "";
+  if (k === "Fees") {
+    const payer = admin ? person(x.student) : null;
+    const text = feeText(x);
+    return personItem(payer || x, {
+      ...text,
+      ...(payer ? {} : { name: x.title, line: text.info.shift(), brief: text.brief.split(" · ").pop(), mark: "" }),
+      badge: feePill(x), actions: tools, open,
+    });
+  }
+  const pro = state.team?.find((m) => m.id === x.managerId);
+  return personItem(x, {
+    line: ["#" + Math.abs(x.id), x.course].filter(Boolean).join(" · "),
+    info: [x.college, [x.phone, pro && "PRO: " + pro.name].filter(Boolean).join(" · ")],
+    brief: [x.course, x.college].filter(Boolean).join(" · "),
+    badge: pill(lifeOf(x), lifeOf(x) === "Active"), quiet: lifeOf(x) === "Active", actions: tools, open,
+  });
 }
 function row(k, x, compact = false) {
   const student = k === "Students",
@@ -654,7 +688,21 @@ document.onclick = async (e) => {
     if (act === "studentCard") return studentCard(id);
     if (act === "collect") return collectDialog(id);
     if (act === "choosePayer") return choosePayer(id);
+    if (act === "more") return showMore(el);
+    if (act === "clearSearch") {
+      const field = el.parentElement.querySelector("input");
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return field.focus();
+    }
+    if (act === "viewStaff") {
+      modal.close();
+      page = "PRO";
+      scope = "staff:" + id;
+      return render();
+    }
     if (act === "viewPro") {
+      modal.close();
       page = "Students";
       scope = "pro:" + id;
       return render();

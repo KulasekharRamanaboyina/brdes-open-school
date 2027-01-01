@@ -252,7 +252,7 @@ async function run() {
   await click('dialog[open] [data-act="dataset"]');
   await p.waitForSelector(".hero h2:has-text('Admissions overview')");
   await click('.metric[data-scope="Outstanding"]');
-  await click(".chip");
+  await click('.filter-chips [data-scope=""]');
   await width();
   await click('[data-act="account"]');
   await click('[data-act="photo"]');
@@ -377,6 +377,7 @@ async function run() {
   await admin("announce", { collegeId: 2, title: "Other", body: "Private" });
   await p.reload();
   await p.click('.tabs [data-id="Announcements"]');
+  assert.doesNotMatch(await p.innerText(".content"), /SMS|WhatsApp/);
   await p.click('[data-act="compose"]');
   await p.selectOption("#announce [name=collegeId]", "1");
   await p.fill("#announce [name=title]", "Orientation");
@@ -390,7 +391,7 @@ async function run() {
   await width();
   if (process.env.SHOT) await p.locator("dialog").screenshot({ path: process.env.SHOT + "-form.png" });
   await p.click("#announce .primary");
-  await p.waitForSelector('main .history-item:has-text("Orientation")');
+  await p.waitForSelector('main .people-list li:has-text("Orientation")');
   assert.equal(await p.locator("main .attachments a").count(), 2);
   await width();
   const post = { collegeId: 1, title: "Bad", body: "Bad" };
@@ -469,6 +470,8 @@ async function run() {
   );
   await s.goto(base);
   await s.waitForSelector(".alert");
+  assert.match(await s.locator(".alert div span").textContent(), /^Orientation · Meet on campus/);
+  assert.equal(await s.locator('.tabs [data-id="Announcements"]').count(), 0);
   await s.tap(".bell");
   await s.tap('[data-act="readOne"]');
   await s.waitForSelector("dialog .notice:not(.unread)");

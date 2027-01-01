@@ -21,10 +21,26 @@ function channelInfo() {
 function communications() {
   popup("College announcements", announcementPanel());
 }
+function announcementPage() {
+  // Mention SMS and WhatsApp only once they are in use.
+  const channel = (key, name) => state.channels[key] ? "<span>" + name + ": On</span>" : "";
+  const note = channel("sms", "SMS") + channel("whatsapp", "WhatsApp") +
+    state.deliveryStats.map((x) => "<span>" + esc(x.channel) + " " + esc(x.status.toLowerCase()) + ": " + x.n + "</span>").join("");
+  return peoplePage("Announcements", state.announcements.filter((x) => !collegeFilter || x.collegeId === +collegeFilter), (n) =>
+    personItem(n, {
+      name: n.title,
+      mark: '<span class="avatar">' + icon("megaphone") + "</span>",
+      line: n.college + " · " + serviceDate(n.created),
+      info: [n.body],
+      badge: pill(n.readers + " of " + n.recipients + " read", n.readers === n.recipients),
+      brief: n.college + " · " + serviceDate(n.created),
+      files: attachmentList(n.id),
+    }), { action: btn("compose", "New announcement", "megaphone", "", "primary") }) +
+    (note && '<p class="list-note">' + note + "</p>");
+}
 function announcementPanel() {
   return (
     btn("compose", "New announcement", "megaphone", "", "primary wide") +
-      channelInfo() +
       state.deliveryStats
         .map(
           (x) =>

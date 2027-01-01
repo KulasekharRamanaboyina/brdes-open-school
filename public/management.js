@@ -117,12 +117,8 @@ function changeItem(act, key) {
   );
 }
 function feeTools() {
-  return (
-    '<div class="fee-tools">' +
-    btn("ledger", "Transactions", "history", "", "link") +
-    (admin ? btn("plan", "Instalment plan", "calendar-plus", "", "link") : "") +
-    "</div>"
-  );
+  return btn("ledger", "Transactions", "history") +
+    (admin ? btn("plan", "Instalment plan", "calendar-plus") : "");
 }
 function ledger(period = false) {
   const transactions = period

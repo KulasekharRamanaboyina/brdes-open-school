@@ -26,6 +26,17 @@ const feeFilters = {
   Outstanding: ["Due", (x) => feeDue(x) > 0],
   Paid: ["Paid", (x) => feeDue(x) <= 0],
 };
+const feePill = (x) => pill(feeDue(x) > 0 ? money(feeDue(x)) + " due" : "Paid", feeDue(x) <= 0);
+const feeText = (x) => ({
+  line: x.title,
+  brief: [x.title, feeDue(x) > 0 && (feeFilters.Overdue[1](x) ? "Overdue since " : "Due ") + date(x.date)].filter(Boolean).join(" · "),
+  info: [(feeFilters.Overdue[1](x) ? "Overdue since " : "Due ") + date(x.date), money(x.paid) + " paid of " + money(x.total), x.details],
+});
+// Filters on the admin's and students' own lists. matchesScope applies them.
+const listFilters = {
+  Students: { Active: ["Active"], Dues: ["Fees due"], Deletable: ["Ready to delete"] },
+  Fees: feeFilters,
+};
 const proName = (s) => state.team.find((m) => m.id === s.managerId)?.name;
 
 function teamActions() {
@@ -49,15 +60,38 @@ function scoped(list, filters) {
   if (scope.startsWith("pro:")) return list.filter((x) => x.managerId === +scope.slice(4));
   return filters[scope] ? list.filter(filters[scope][1]) : list;
 }
-function peoplePage(label, items, renderItem, { action = "", chips = "" } = {}) {
-  return `<section class="directory people-page"><div class="directory-heading">
-    <input type="search" aria-label="Search ${label}" placeholder="Search ${label === "PROs" ? label : label.toLowerCase()}">${action}</div>${chips}
-    <article><ul aria-label="${label}">${items.map(renderItem).join("")}</ul>
-    <p ${items.length ? "hidden" : ""}>${items.length ? "No matches" : "Nothing to show here yet."}</p></article></section>`;
+// One toolbar and one row design for every list page, whatever the role.
+// main is the page's primary button. On phones it floats, and the other actions move into a slide-up menu.
+const moreButton = (label) => btn("more", label, "ellipsis-vertical", "", "more");
+// The clear button appears once something is typed.
+const searchBox = (label, hint, value = "") => '<div class="search">' + icon("search") +
+  `<input type="search" enterkeyhint="search" autocomplete="off" aria-label="${label}" placeholder="${hint}" value="${esc(value)}">` +
+  btn("clearSearch", "Clear search", "x") + "</div>";
+const listBar = (search, links = "", main = "") => '<div class="list-bar">' + search +
+  (links ? '<div class="list-actions">' + links + "</div>" + moreButton("More actions") : "") + main + "</div>";
+function showMore(button) {
+  const row = button.closest("li");
+  popup(
+    row ? esc(row.querySelector(".person-head b").textContent) : "More actions",
+    (row ? '<div class="sheet-info">' + row.querySelector(".person-line").outerHTML + row.querySelector(".person-info").innerHTML + "</div>" : "") +
+      '<div class="sheet-actions">' + (row || button.parentElement).querySelector(row ? ".row-actions" : ".list-actions").innerHTML + "</div>",
+  );
 }
-function personItem(x, lines, badge, actions) {
-  return `<li><div class="person-head">${avatar(x)}<div><strong>${esc(x.name)}</strong>${lines.filter(Boolean).map((l) => "<p>" + esc(l) + "</p>").join("")}</div>${badge}</div>
-    <div class="row-actions">${actions}</div></li>`;
+function peoplePage(label, items, renderItem, { action = "", links = "", chips = "" } = {}) {
+  return `<section class="directory people-page">${listBar(
+    searchBox("Search " + label, "Search " + (label === "PROs" ? label : label.toLowerCase())), links, action)}${chips}
+    <ul class="people-list" aria-label="${label}">${items.map(renderItem).join("")}</ul>
+    <p class="list-empty" ${items.length ? "hidden" : ""}>${items.length ? "No matches" : "Nothing to show here yet."}</p></section>`;
+}
+// open: [action, id, kind] makes the name a button. mark replaces the avatar. brief is the phone's short text.
+// quiet marks a normal status that phones leave out.
+function personItem(x, { name = x.name, mark = avatar(x), line, info = [], brief = [line, info[0]].filter(Boolean).join(" · "), badge = "", quiet, files = "", actions = "", open }) {
+  const text = (lines) => lines.filter(Boolean).map((l) => "<p>" + esc(l) + "</p>").join("");
+  const head = mark + "<div><b>" + esc(name) + (open ? icon("chevron-right") : "") + "</b>" + '<p class="person-line">' + esc(line) + '</p><p class="person-brief">' + esc(brief).replace(/(Due )?\d+ \w{3,4} \d{4}/g, (due) => due.replaceAll(" ", "&nbsp;")) + "</p></div>";
+  return "<li>" +
+    (open ? `<button type="button" class="person-head detail" data-act="${open[0]}" data-id="${open[1]}" data-kind="${open[2] || ""}">${head}</button>` : '<div class="person-head">' + head + "</div>") +
+    '<div class="person-info">' + text(info) + files + '</div><div class="person-status' + (quiet ? " quiet" : "") + '">' + badge + '</div><div class="row-actions">' + actions + "</div>" +
+    (actions ? moreButton("Actions for " + esc(name)) : "") + "</li>";
 }
 const balancePill = (s) => pill(s.balance > 0 ? money(s.balance) + " due" : "No dues", s.balance <= 0);
 function resultPill(s) {
@@ -106,7 +140,7 @@ function teamDashboard() {
   const actions = teamActions();
   return `<div class="hero"><div><h2>Welcome, ${esc(me.name)}</h2><p>${isPro() ? "PRO" : "Staff"} · ${date(today())}</p>${actions ? '<div class="hero-actions">' + actions + "</div>" : ""}</div><img src="/campus.svg" alt=""></div>
     ${stats.length ? '<div class="stats team-stats">' + stats.map(([target, key, symbol, value, label, note]) =>
-      `<button class="metric" data-act="nav" data-id="${target}" data-scope="${key}">${icon(symbol)}<strong>${value}</strong>${label}<span class="note">${note}</span>${icon("arrow-up-right")}</button>`).join("") + "</div>" : ""}
+      `<button class="metric" data-act="nav" data-id="${target}" data-scope="${key}">${icon(symbol)}<strong>${value}</strong>${label}<span class="note${lateNote(note)}">${note}</span>${icon("arrow-up-right")}</button>`).join("") + "</div>" : ""}
     ${panels || "<p>Student list access is disabled for your role.</p>"}`;
 }
 function teamPage() {
@@ -114,32 +148,48 @@ function teamPage() {
   if (page === "PRO")
     return peoplePage("PROs", team, (m) => {
       const own = students.filter((s) => s.managerId === m.id);
-      return personItem(m, [m.phone, permissions.viewStudents && countOf(own.length, "student") + " · " + money(own.reduce((n, s) => n + s.balance, 0)) + " due"],
-        pill(m.ready ? "Active" : "Not set up", m.ready),
-        (permissions.viewStudents ? btn("viewPro", "View students", "graduation-cap", m.id) : "") + inviteButton(m, permissions.createPro));
-    }, { action: permissions.createPro ? btn("member", "Add PRO", "user-check", state.me.id, "primary") : "" });
+      return personItem(m, {
+        line: m.phone,
+        info: permissions.viewStudents ? [countOf(own.length, "student"), money(own.reduce((n, s) => n + s.balance, 0)) + " due"] : [],
+        badge: pill(m.ready ? "Active" : "Not set up", m.ready),
+        quiet: m.ready,
+        brief: permissions.viewStudents ? countOf(own.length, "student") : m.phone,
+        actions: (permissions.viewStudents ? btn("viewPro", "View students", "graduation-cap", m.id) : "") + inviteButton(m, permissions.createPro),
+      });
+    }, { action: permissions.createPro ? btn("member", "Add PRO", "user-plus", state.me.id, "primary") : "" });
+  const course = (s) => [s.admissionNumber, s.course].filter(Boolean).join(" · ");
   if (page === "Students")
     return peoplePage("Students", scoped(students, studentFilters), (s) =>
-      personItem(s, [
-        [s.admissionNumber, s.course].filter(Boolean).join(" · "), s.college,
-        isPro() ? s.phone : "PRO: " + (proName(s) || "—"),
-        s.deletable && "All examinations passed, no fees due.",
-      ], balancePill(s),
-      btn("studentCard", "Details", "user-round", s.id) + collectButton(s) + btn("results", "Results", "clipboard-list", s.id) + deleteButton(s)),
+      personItem(s, {
+        line: course(s),
+        info: [s.college, isPro() ? s.phone : "PRO: " + (proName(s) || "—"), s.deletable && "All examinations passed"],
+        badge: balancePill(s),
+        actions: collectButton(s) + btn("results", "Results", "clipboard-list", s.id) + deleteButton(s),
+        open: ["studentCard", s.id],
+      }),
     { action: permissions.createStudent ? btn("admit", "Add student", "user-plus", "", "primary") : "", chips: filterChips(studentFilters) });
   if (page === "Results")
     return peoplePage("Results", scoped(students, resultFilters), (s) =>
-      personItem(s, [[s.admissionNumber, s.course].filter(Boolean).join(" · "), s.college], resultPill(s),
-        btn("results", "View results", "clipboard-list", s.id) + (canEditResults() ? btn("addResult", "Add result", "plus", s.id) : "")),
+      personItem(s, {
+        line: course(s),
+        info: [s.college],
+        badge: resultPill(s),
+        actions: btn("results", "View results", "clipboard-list", s.id) + (canEditResults() ? btn("addResult", "Add result", "plus", s.id) : ""),
+        open: ["results", s.id],
+      }),
     { action: canEditResults() ? btn("resultImport", "Import results", "file-up", "", "primary") : "", chips: filterChips(resultFilters) });
   if (page === "Fees")
     return peoplePage("Fees", scoped(records, feeFilters), (x) => {
       const s = person(x.student);
-      const late = feeFilters.Overdue[1](x);
-      return personItem(s, [x.title + " · " + (late ? "Overdue since " : "Due ") + date(x.date), money(x.paid) + " paid of " + money(x.total), s.phone],
-        pill(feeDue(x) > 0 ? money(feeDue(x)) + " due" : "Paid", feeDue(x) <= 0), btn("studentCard", "Student details", "user-round", s.id) + (feeDue(x) > 0 ? collectButton(s) : ""));
+      return personItem(s, {
+        ...feeText(x),
+        badge: feePill(x),
+        actions: feeDue(x) > 0 ? collectButton(s) : "",
+        open: ["studentCard", s.id],
+      });
     }, {
-      action: (canEditResults() ? btn("collect", "Record payment", "wallet", "", "primary") : "") + btn("ledger", "Payments & receipts", "history"),
+      links: btn("ledger", "Payments & receipts", "history"),
+      action: (canEditResults() ? btn("collect", "Record payment", "wallet", "", "primary") : ""),
       chips: filterChips(feeFilters),
     });
   return teamDashboard();

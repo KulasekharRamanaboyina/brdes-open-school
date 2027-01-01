@@ -2258,7 +2258,7 @@ header .bell {
 .directory-heading, .directory article h3 {display:flex; align-items:center; gap:10px; margin:0 0 12px}
 .directory-heading {justify-content:space-between; flex-wrap:wrap}
 .directory-heading h3 {margin:0}
-.directory-heading input {width:min(100%,280px); min-width:0}
+.directory-heading .search {width:min(100%,300px)}
 .people-columns {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:14px}
 .people-columns article {min-width:0; padding:18px}
 .directory article h3 svg {width:20px; color:#137669}
@@ -2353,7 +2353,7 @@ header button[data-act="account"] {flex:none}
   .custom-dates > button {grid-column:1/-1}
   .content > .toolstrip {margin-bottom:12px}
   .stack {gap:10px}
-  .directory .directory-heading input {width:100%}
+  .directory .directory-heading .search {width:100%}
   .directory ul {max-height:248px}
   /* Phone menu: icon with a permanent label. */
   main > nav {width:min(440px,calc(100% - 16px));padding:7px 6px;border-radius:26px;background:linear-gradient(165deg,#fffffff5,#effbf8f0)}
@@ -2376,21 +2376,10 @@ header button[data-act="account"] {flex:none}
 .row-actions .danger {border-color:#a32c1452;color:#a32c14}
 .team-stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
 .people-page {margin:0;border:0;padding:0}
-.people-page .directory-heading input {flex:1;width:auto;max-width:420px;min-width:180px}
-.people-page .directory-heading button {min-height:48px}
-.people-page ul {max-height:none;overflow:visible;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));column-gap:32px}
-.people-page li {display:flex;flex-direction:column;justify-content:space-between;padding:16px 4px;border-top:0;border-bottom:1px solid #d9e6e6}
-.people-page article {padding-top:8px}
 .payers {display:grid;gap:6px;margin-top:8px}
 .payers p {margin:0}
 .payers button {display:grid;gap:2px;justify-items:start;width:100%;min-height:48px;padding:10px 14px;border:1px solid #0f5f5a38;border-radius:12px;background:#ffffffb3;color:#174b49;text-align:left;font-size:14px}
 .payers button:hover, .payers button:focus-visible {background:#fff}
-.people-page li[hidden] {display:none}
-.people-page li span, .people-page li span:last-child {display:inline;margin:0;color:inherit}
-.person-head {display:flex;align-items:flex-start;gap:12px}
-.person-head > div {flex:1;min-width:0}
-.person-head p {margin:3px 0 0;font-size:13px;line-height:1.45;color:#476269}
-.people-page li .avatar {display:inline-flex;font-size:13px;color:#155653}
 .filter-chips {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .filter-chips button {min-height:44px;padding:8px 15px;border-radius:14px;border:1px solid #ffffffb8;background:#ffffff73;font-size:14px;font-weight:600;color:#275452}
 .filter-chips button:hover {background:#fff}
@@ -2399,5 +2388,210 @@ header button[data-act="account"] {flex:none}
   .team-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
   .team-stats > :last-child:nth-child(odd) {grid-column:1/-1}
   .filter-chips button {font-size:13px;padding:8px 12px}
-  .people-page .directory-heading {gap:8px}
+}
+/* Page top: bell and profile only. The menu already shows the current page, so its name is kept for screen readers alone. */
+main.app header {position:relative;top:auto;justify-content:flex-end;gap:10px;margin:14px 4% 0;padding:0;border:0;border-radius:0;background:none;backdrop-filter:none;box-shadow:none}
+main.app header h2 {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+main.app header .bell {margin-left:0}
+main.app header button[data-act="account"], main.app header button[data-act="account"]:hover {min-width:44px;min-height:44px;justify-content:center;padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+main.app header button[data-act="account"]:hover span:not(.avatar) {text-decoration:underline;text-underline-offset:3px}
+main.app .content {padding-top:14px}
+@media (max-width:760px) {
+  main.app header {margin-top:10px}
+  main.app .mobile-brand {margin-right:auto}
+  main.app .content {padding-top:10px}
+}
+/* List pages: toolbar, filters, then rows directly on the background. */
+.list-bar {display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.search {position:relative;min-width:0;border:1px solid #ffffffb8;border-radius:25px;background:linear-gradient(135deg,#ffffffc7,#ffffff80 55%,#ffffffa8);backdrop-filter:blur(18px) saturate(138%);box-shadow:var(--rim),var(--depth);transition:background-color .15s,box-shadow .15s}
+.search:hover {background-color:#ffffff59}
+.search:focus-within {border-color:#0b746b;background-color:#fff;box-shadow:0 0 0 3px #0b746b33,var(--depth)}
+.search > svg {position:absolute;top:50%;left:17px;width:20px;height:20px;transform:translateY(-50%);color:#0b6a62;pointer-events:none}
+.search input, .search input:focus {width:100%;min-height:48px;margin:0;padding:0 50px 0 48px;border:0;border-radius:25px;background:none;box-shadow:none;outline:0;color:#0b3b3c;font-size:16px;font-weight:500;appearance:none}
+.search input::placeholder {color:#3d5d5f;font-size:15px;font-weight:400}
+.search input::-webkit-search-cancel-button {display:none}
+.search button {position:absolute;top:50%;right:3px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;padding:0;transform:translateY(-50%);border:0;border-radius:50%;background:none;box-shadow:none;color:#1f4a4b}
+.search button svg {width:26px;height:26px;margin:0;padding:5px;border-radius:50%;background:#12474717}
+.search button:hover svg {background:#12474730}
+.search button span, .search input:placeholder-shown + button {display:none}
+.list-bar .search {flex:1;max-width:440px;margin:0 auto 0 0}
+.list-actions {display:flex;align-items:center;gap:6px}
+.more, .person-brief {display:none}
+.list-bar > button {min-height:48px;flex:none}
+.list-actions button {min-height:48px;color:#0a4a4b;font-weight:600}
+.filter-chips {align-items:center}
+.filter-chips span {font-weight:600}
+.people-list, .directory .people-list {list-style:none;margin:0;padding:0;max-height:none;overflow:visible;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.25fr) auto auto;column-gap:24px}
+.people-list li, .directory .people-list li {grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;padding:12px 0;border:0;border-top:1px solid #12474729;overflow-wrap:anywhere}
+.people-list li:first-child, .directory .people-list li:first-child {border-top:0}
+.people-list li[hidden] {display:none}
+.people-list li span, .people-list li span:last-child {margin:0;color:inherit;font-size:inherit}
+.person-head, .person-head.detail {display:flex;align-items:center;gap:14px;min-width:0;min-height:48px;padding:0;text-align:left;color:#123f41}
+.person-head > div {flex:1;min-width:0}
+.person-head b {font-size:15px}
+.person-head .avatar {display:inline-flex;flex:none;width:42px;height:42px;font-size:14px;color:#155653}
+.person-head .avatar svg {width:19px;height:19px;margin:0;color:inherit}
+.person-head.detail:hover {background:none}
+.person-head.detail:hover b {text-decoration:underline;text-underline-offset:3px}
+.people-list p, .list-empty, .list-note {margin:2px 0 0;font-size:13px;line-height:1.5;color:#1f4347}
+.people-list .tiny span {display:none}
+.person-head b svg {width:15px;height:15px;margin:0 0 0 3px;vertical-align:-2px;color:#0a4a4b}
+.person-status small {display:inline-block;white-space:nowrap}
+.people-list .row-actions {justify-content:flex-end;margin:0;gap:6px;max-width:340px}
+.people-list .row-actions button {font-size:13px;padding:8px 12px}
+.people-list .row-actions .tiny {width:44px;padding:0;justify-content:center;border-color:transparent;background:none}
+.people-list .row-actions .tiny:hover {background:#ffffff8c}
+.people-list .attachments {margin:0}
+.list-empty, .people-list .list-empty {display:block;padding:36px 0;text-align:center;font-size:15px}
+.list-empty[hidden] {display:none}
+.list-note {display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:18px}
+@media (max-width:980px) {
+  .people-list, .directory .people-list {display:block}
+  .people-list li, .directory .people-list li {grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:14px 0}
+  .person-info {grid-column:1/-1;padding-left:56px}
+  .people-list li:not(:has(.avatar)) .person-info {padding-left:0}
+  .person-status {grid-area:1/2}
+  .people-list .row-actions {grid-column:1/-1;justify-content:flex-start;max-width:none;margin-top:10px;padding-left:56px}
+  .people-list .row-actions:empty {display:none}
+  .people-list .row-actions:not(:has(:not(.tiny))) {padding-left:42px;margin-top:2px}
+}
+/* The row menu: a dialog that slides up from the bottom on phones. */
+.sheet-info {margin:-4px 0 12px}
+.sheet-info p {margin:2px 0;font-size:14px}
+.sheet-actions button, .sheet-actions button.tiny {display:flex;width:100%;min-height:52px;justify-content:flex-start;gap:14px;padding:10px 4px;border:0;border-top:1px solid #1247471f;border-radius:0;background:none;color:#123f41;font-size:15px;font-weight:600}
+.sheet-actions button span, .sheet-actions button.tiny span {display:inline}
+.sheet-actions svg {width:20px;height:20px;color:#0b6a62}
+.sheet-actions .danger, .sheet-actions .danger svg {color:#a32c14}
+@media (max-width:760px) {
+  /* A light veil keeps small text readable while the glass theme shows through. */
+  main.app::before {content:"";position:fixed;inset:0;z-index:-1;background:#ffffff42}
+  main.app:has(.people-list) .work {padding-bottom:calc(178px + env(safe-area-inset-bottom))}
+  .list-bar {gap:6px;margin-bottom:4px}
+  .list-bar .search {max-width:none}
+  .list-bar > button.more {min-width:44px;margin-right:-10px}
+  .list-actions, .people-list .row-actions, .person-line, .person-info p, .person-status.quiet {display:none}
+  .list-bar > .primary {position:fixed;right:16px;bottom:calc(100px + env(safe-area-inset-bottom));z-index:4;min-height:52px;padding:0 20px;border-radius:26px;font-size:15px;box-shadow:0 8px 22px #07454a59}
+  .more {display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;padding:0;color:#2f5b5c}
+  .more span, .people-list .more span {display:none}
+  .more svg {width:20px;height:20px;margin:0}
+  /* Filters share the full width; a longer set takes a second row. Nothing scrolls sideways. */
+  .filter-chips {gap:6px;margin:0 0 2px;padding:6px 0 8px}
+  .filter-chips button, .filter-chips button:hover {flex:1 1 auto;min-width:44px;min-height:44px;justify-content:center;padding:0 clamp(5px,2.4vw,14px);white-space:nowrap;border:1px solid #ffffffb8;border-radius:22px;background:#ffffff8c;box-shadow:var(--rim);color:#1f4a4b;font-size:13px;font-weight:600}
+  .filter-chips button[aria-pressed="true"], .filter-chips button[aria-pressed="true"]:hover {border-color:#ffffff73;background:linear-gradient(140deg,#0b6a62,#04474b);box-shadow:var(--depth);color:#fff}
+  .people-list li, .directory .people-list li {display:flex;align-items:center;gap:10px;padding:0;min-height:74px;border-color:#12474729}
+  .people-list li:has(.person-info > .attachments), .content[data-page="Announcements"] .people-list li {flex-wrap:wrap;padding:14px 0}
+  .person-head, .person-head.detail {flex:1;gap:13px;min-height:74px}
+  .content[data-page="Announcements"] .person-head {min-height:44px}
+  .person-head b {display:block;font-size:16px;line-height:1.3}
+  .person-head b svg {display:none}
+  .person-head .avatar {width:44px;height:44px;border:1px solid #ffffffd9;background:linear-gradient(135deg,#ffffffd9,#d9f1ec99);box-shadow:var(--rim),var(--depth)}
+  .person-head .person-brief {display:block;margin-top:2px;font-size:13px;line-height:1.4;color:#2c4f52}
+  .person-info, .people-list li:not(:has(.avatar)) .person-info {padding:0}
+  .content:not([data-page="Announcements"]) .person-info {display:none}
+  .content[data-page="Announcements"] .person-info {order:1;flex:1 0 100%;padding-left:57px}
+  .content[data-page="Announcements"] .person-info p {display:block;font-size:14px;color:#1f4347}
+  .person-info .attachments {margin-top:10px}
+  .people-list li > .more {flex:none;margin-right:-12px}
+  .person-status small {padding:4px 9px;font-size:12px;box-shadow:none}
+  .list-note {color:#2c4f52}
+  dialog:has(.sheet-actions) {width:100%;max-width:none;margin:auto 0 0;padding:20px 20px calc(14px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:linear-gradient(135deg,#fffffff2,#e1f6f1e0)}
+}
+@media (max-width:760px) and (prefers-reduced-motion:no-preference) {
+  dialog[open]:has(.sheet-actions) {animation:sheet-up 220ms cubic-bezier(.2,.8,.2,1)}
+  @keyframes sheet-up {from {transform:translateY(60%)}}
+}
+/* Phone home: greeting, round glass shortcuts, one summary panel, then glass sections. */
+@media (max-width:760px) {
+  .content[data-page="Dashboard"] {padding-top:6px}
+  .content[data-page="Dashboard"] .hero {display:block;min-height:0;margin:0 0 18px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;color:#0b3b3c;overflow:visible}
+  .content[data-page="Dashboard"] .hero img {display:none}
+  .content[data-page="Dashboard"] .hero div {max-width:none;width:100%}
+  .content[data-page="Dashboard"] .hero h2 {font-size:25px;line-height:1.25;letter-spacing:-.4px;color:#0b3b3c}
+  .content[data-page="Dashboard"] .hero p {margin:3px 0 0;font-size:14px;color:#24494b}
+  .content[data-page="Dashboard"] .hero-actions, .content[data-page="Dashboard"] > .toolstrip {display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin:18px 0 0}
+  .content[data-page="Dashboard"] > .toolstrip {margin:4px 0 14px}
+  .content[data-page="Dashboard"] .hero-actions button, .content[data-page="Dashboard"] > .toolstrip button {display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:7px;min-height:78px;padding:0 2px;border:0;border-radius:14px;background:none;box-shadow:none;backdrop-filter:none;color:#123f41;font-size:12.5px;font-weight:600;line-height:1.25;text-align:center}
+  .content[data-page="Dashboard"] .hero-actions svg, .content[data-page="Dashboard"] > .toolstrip svg {display:block;flex:none;width:52px;height:52px;margin:0;padding:15px;border-radius:50%;color:#075f58;border:1px solid #ffffffb8;background:linear-gradient(135deg,#ffffffb8,#ffffff6e 55%,#ffffff9c);backdrop-filter:blur(18px) saturate(138%);box-shadow:var(--rim),var(--depth)}
+  .content[data-page="Dashboard"] .hero-actions button:first-child svg {border-color:#ffffff73;background:linear-gradient(140deg,#0b746b,#04474b);color:#fff}
+  .content[data-page="Dashboard"] .hero-actions button:active svg, .content[data-page="Dashboard"] > .toolstrip button:active svg {transform:scale(.94)}
+  .content[data-page="Dashboard"] .period {margin:0 0 12px;padding:5px;border-radius:18px;border:1px solid #ffffffb8;background:linear-gradient(135deg,#ffffffb8,#ffffff6e 55%,#ffffff9c);backdrop-filter:blur(18px) saturate(138%);box-shadow:var(--rim),var(--depth)}
+  .content[data-page="Dashboard"] .presets {display:flex;justify-content:space-between;gap:2px;padding-right:44px}
+  .content[data-page="Dashboard"] .presets button, .content[data-page="Dashboard"] .presets button:hover {flex:1 1 auto;min-width:44px;min-height:44px;padding:0 4px;border-radius:13px;background:none;color:#1f4a4b;font-size:13px;white-space:nowrap}
+  .content[data-page="Dashboard"] .presets button[aria-pressed="true"] {background:linear-gradient(140deg,#0b6a62,#04474b);color:#fff}
+  /* The label stays for screen readers; phones show the calendar icon only. */
+  .content[data-page="Dashboard"] .period summary {position:absolute;top:5px;right:5px;justify-content:center;width:44px;margin:0;padding:0;font-size:0;gap:0}
+  .content[data-page="Dashboard"] .period summary svg {width:21px;height:21px}
+  .content[data-page="Dashboard"] .custom-dates {padding:12px 8px 8px}
+  .content[data-page="Dashboard"] .stats {gap:0;margin:0 0 12px;border-radius:22px;overflow:hidden;border:1px solid #ffffffb8;background:linear-gradient(135deg,#ffffffb8,#ffffff6e 55%,#ffffff9c);backdrop-filter:blur(18px) saturate(138%);box-shadow:var(--rim),var(--depth)}
+  .content[data-page="Dashboard"] .metric, .content[data-page="Dashboard"] .metric:hover {display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;padding:15px 16px;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;color:#2f5456;font-size:14px}
+  .content[data-page="Dashboard"] .metric:nth-child(even) {border-left:1px solid #1247471a}
+  .content[data-page="Dashboard"] .metric:nth-child(n+3) {border-top:1px solid #1247471a}
+  .content[data-page="Dashboard"] .metric:active, .content[data-page="Dashboard"] .metric:focus-visible {background:#ffffff8c}
+  .content[data-page="Dashboard"] .metric svg:first-child, .content[data-page="Dashboard"] .metric svg:last-child {display:none}
+  .content[data-page="Dashboard"] .metric strong {margin:0 0 2px;font-size:23px;line-height:1.25;color:#0b3b3c;font-variant-numeric:tabular-nums}
+  .content[data-page="Dashboard"] .metric .note {font-size:12.5px;line-height:1.4;color:#2c4f52}
+  .content[data-page="Dashboard"] .metric .note.late {color:#932610;font-weight:600}
+  .content[data-page="Dashboard"] .grid, .content[data-page="Dashboard"] .stack {display:block}
+  .content[data-page="Dashboard"] .grid article {margin:0 0 12px;padding:16px 16px 10px;border-radius:22px;border:1px solid #ffffffb8;background:linear-gradient(135deg,#ffffffb8,#ffffff6e 55%,#ffffff9c);backdrop-filter:blur(18px) saturate(138%);box-shadow:var(--rim),var(--depth)}
+  .content[data-page="Dashboard"] .grid p {color:#2c4f52}
+  .content[data-page="Dashboard"] .grid h3 {font-size:17px;color:#0b3b3c}
+  .content[data-page="Dashboard"] .breakdown, .content[data-page="Dashboard"] .course-bar {min-height:48px;padding:11px 0;border-radius:0;font-size:15px}
+  .content[data-page="Dashboard"] .grid article > button:last-child, .content[data-page="Dashboard"] .chart button:last-child, .content[data-page="Dashboard"] .record:last-child {border-bottom:0}
+  /* The ring becomes one wide bar. */
+  .content[data-page="Dashboard"] .chart {display:block}
+  .content[data-page="Dashboard"] .ring {display:flex;flex-wrap:wrap;place-content:flex-start;align-items:baseline;gap:0 6px;width:auto;margin:0 0 8px;aspect-ratio:auto;text-align:left}
+  .content[data-page="Dashboard"] .ring:before {position:static;order:1;flex:0 0 100%;height:10px;margin-top:8px;border-radius:10px;mask:none;background:linear-gradient(90deg,#00776c var(--amount),#1247471f 0)}
+  .content[data-page="Dashboard"] .ring strong {font-size:23px;color:#0b3b3c}
+  .content[data-page="Dashboard"] .ring span {font-size:14px}
+  .content[data-page="Dashboard"] .record .avatar {border:1px solid #ffffffd9;background:#ffffffa6}
+  /* Staff, PRO and Students pages already list and search everyone. */
+  .content[data-page="Dashboard"] > .directory {display:none}
+}
+/* Phone splash: a sunrise glow and rings of glass behind a small seal, on the app's own background. */
+@media (max-width:760px), (max-height:440px) {
+  #school-intro {
+    --seal:80px;
+    padding:0;
+    color:#0b3b3c;
+    background:
+      radial-gradient(ellipse 68% 50% at 15% 104%, transparent 58%, #ffffff57 60%, #ffffff15 65%, transparent 68%),
+      radial-gradient(ellipse 65% 65% at 94% -15%, transparent 60%, #ffffff6e 61%, #ffffff12 67%, transparent 70%),
+      radial-gradient(ellipse at 8% 6%, #6ac8b8, transparent 52%),
+      radial-gradient(ellipse at 96% 24%, #ffe0a2, transparent 44%),
+      radial-gradient(ellipse at 70% 105%, #7ec7da, transparent 56%), #d6efeb;
+  }
+  #school-intro::after, #school-intro .intro-name {display:none}
+  #school-intro::before {top:50%;bottom:auto;left:50%;width:440px;height:440px;margin:-220px 0 0 -220px;background:radial-gradient(closest-side,#ffd984c7,#ffe3a96b 42%,transparent)}
+  .intro-medallion {padding:11px;isolation:isolate}
+  .intro-medallion .seal {box-shadow:0 8px 22px -6px #1244508c}
+  .intro-medallion::before {inset:-58px;background:radial-gradient(closest-side,#ffffffe0 45.5%,#ffffff6b 46.5% 70%,#ffffff33 71% 98.5%,transparent);clip-path:none;-webkit-mask:none;mask:none}
+  /* Loading ring: fades from nothing through teal to a gold tip. */
+  .intro-medallion::after {inset:2px;border:0;background:conic-gradient(#0b746b00 8%,#0b746b 72%,#d99a25 97%,#0b746b00 97.5%);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}
+  #school-intro.ready .intro-medallion::after {background:#0b746b}
+  /* The seal stands alone in the centre; the name is kept for screen readers. */
+  .intro-title {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+  /* Read aloud from the start, shown only when loading is slow. */
+  #school-intro .intro-status {position:absolute;bottom:calc(92px + env(safe-area-inset-bottom));min-height:0;margin:0;padding:0 24px;color:#1f4347;opacity:0;transition:opacity 200ms}
+  #school-intro.slow .intro-status {opacity:1}
+  #school-intro button {position:absolute;bottom:calc(32px + env(safe-area-inset-bottom));margin:0;border-radius:22px;background:linear-gradient(140deg,#0b746b,#04474b);color:#fff}
+}
+@media (max-height:440px) {
+  #school-intro {--seal:60px}
+  #school-intro::before {width:300px;height:300px;margin:-150px 0 0 -150px}
+  .intro-medallion {padding:9px}
+  .intro-medallion::before {inset:-34px}
+  #school-intro .intro-status {bottom:66px}
+  #school-intro button {bottom:14px}
+}
+@media (max-width:760px) and (prefers-reduced-motion:no-preference), (max-height:440px) and (prefers-reduced-motion:no-preference) {
+  #school-intro::before {animation:intro-sunrise 900ms cubic-bezier(.2,.8,.2,1) both}
+  .intro-medallion {animation:intro-pop 500ms cubic-bezier(.2,.8,.2,1) both}
+  .intro-medallion::before {animation:intro-halo 700ms 120ms cubic-bezier(.2,.8,.2,1) both,intro-breathe 2.4s 820ms ease-in-out infinite alternate}
+  /* On the way out the seal comes forward as the app appears. */
+  #school-intro.ready .intro-medallion {animation:intro-forward 320ms 280ms ease-in both}
+  @keyframes intro-sunrise {from {opacity:0;transform:translateY(90px) scale(.7)}}
+  @keyframes intro-halo {from {opacity:0;transform:scale(.55)}}
+  @keyframes intro-breathe {to {transform:scale(1.07)}}
+  @keyframes intro-forward {to {transform:scale(1.25)}}
+  @keyframes intro-pop {from {opacity:0;transform:scale(.86)}}
 }

@@ -58,10 +58,6 @@ function audience(x) {
   const c = catalogue.colleges.find((c) => c.id === x.collegeId);
   return c.college + " · " + c.university;
 }
-function teamSummary() {
-  const staff = state.team.filter(m => m.role === "staff").length;
-  return btn("team", "Admissions team / " + staff + " Staff / " + (state.team.length - staff) + " PROs", "users");
-}
 function admissionRows(students) {
   return students.map(s => `<p><b>${esc(s.name)}</b> &middot; ${esc(s.course)}<br>${esc(s.college)} &middot; ${date(s.admitted)}</p>`).join("") || "<p>No admissions yet.</p>";
 }
@@ -178,7 +174,7 @@ function peopleDirectory() {
   }));
   return `<section class="directory"><div class="directory-heading">
     <h3>School directory</h3>
-    <input type="search" aria-label="Search directory" placeholder="Search by name or details">
+    ${searchBox("Search directory", "Search by name or details")}
     </div><div class="people-columns">${panels.join("")}</div></section>`;
 }
 
@@ -196,7 +192,7 @@ function searchDirectory(input) {
 function adminSection(section) {
   if (section === "Permissions") return permissionsPage();
   if (section === "Announcements")
-    return '<article class="team-card">' + announcementPanel() + "</article>";
+    return announcementPage();
 
   if (section === "Institutions") {
     const groups = new Map();
@@ -213,20 +209,31 @@ function adminSection(section) {
   }
 
   const isStaff = section === "Staff";
-  const members = catalogue.team.filter(m => m.role === section.toLowerCase());
-  const heading = '<div class="directory-heading"><h3>' + members.length +
-    (isStaff ? " Staff" : " PROs") + "</h3>" +
-    btn("member", isStaff ? "Add staff" : "Add PRO", "user-plus", isStaff ? "" : state.me.id, "primary") + "</div>";
-  if (!members.length) return heading + "<p>No accounts added yet.</p>";
-  if (isStaff) return heading + staffCards(members);
-  const managers = new Map(catalogue.team.map(m => [m.id, m.name]));
-  return heading + members.map(m =>
-    '<article class="team-card"><strong>' + esc(m.name) + "</strong><p>" +
-    (m.managerId === state.me.id ? "Under Admin" : "Staff: " + esc(managers.get(m.managerId))) +
-    "</p>" + esc(m.phone) + btn("invite", "Send access link", "send", m.id, "tiny") +
-    "<details><summary>Students (" + catalogue.students.filter(s => s.managerId === m.id).length +
-    ")</summary>" + admissionRows(catalogue.students.filter(s => s.managerId === m.id)) +
-    "</details></article>").join("");
+  const { team, students, me } = catalogue;
+  const inTeam = (m) => team.filter((p) => p.role === "pro" && p.managerId === m.id);
+  const studentsOf = (members) => students.filter((s) => members.some((m) => m.id === s.managerId)).length;
+  const owner = !isStaff && scope.startsWith("staff:") && team.find((m) => m.id === +scope.slice(6));
+  const members = owner ? inTeam(owner) : team.filter((m) => m.role === section.toLowerCase());
+  return peoplePage(isStaff ? "Staff" : "PROs", members, (m) => {
+    const pros = isStaff ? inTeam(m) : [];
+    const count = studentsOf([m, ...pros]);
+    const manager = team.find((s) => s.id === m.managerId);
+    return personItem(m, {
+      line: m.phone,
+      info: isStaff ? [countOf(pros.length, "PRO"), countOf(count, "student")]
+        : [m.managerId === me.id ? "Under Admin" : "Staff: " + (manager?.name || "—"), countOf(count, "student")],
+      brief: [isStaff && countOf(pros.length, "PRO"), countOf(count, "student")].filter(Boolean).join(" · "),
+      badge: pill(m.ready ? "Active" : "Not set up", m.ready),
+      quiet: m.ready,
+      actions: (isStaff
+        ? (pros.length ? btn("viewStaff", "View PROs", "user-check", m.id) : "") + btn("member", "Add PRO", "user-plus", m.id)
+        : count ? btn("viewPro", "View students", "graduation-cap", m.id) : "") +
+        btn("invite", "Send access link", "send", m.id, "tiny"),
+    });
+  }, {
+    action: btn("member", isStaff ? "Add staff" : "Add PRO", "user-plus", isStaff ? "" : owner?.id || me.id, "primary"),
+    chips: owner ? '<div class="filter-chips">' + btn("nav", "All PROs", "arrow-left", "PRO") + "<span>Staff: " + esc(owner.name) + "</span></div>" : "",
+  });
 }
 function permissionsPage() {
   const roles = {
