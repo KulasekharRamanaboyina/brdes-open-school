@@ -268,6 +268,21 @@ async function test() {
   }
   await post("save", {...admission, id:assigned.students[0].id}, 403, outsider.ctx);
   await post("teamMember", {}, 403, pro.ctx);
+  // Moving a PRO moves access to that PRO's students with them.
+  await post("assignPro", {id:pro.id,managerId:other.id}, 403, staff.ctx);
+  await post("assignPro", {id:pro.id,managerId:outsider.id}, 400);
+  await post("assignPro", {id:staff.id,managerId:other.id}, 400);
+  await p.reload();
+  await p.waitForFunction(() => typeof state !== "undefined" && state?.me);
+  await p.evaluate(() => { page = "PRO"; render(); });
+  await p.locator(`[data-act="assignPro"][data-id="${pro.id}"]`).first().click();
+  await p.locator('dialog[open] select[name="managerId"]').selectOption(String(other.id));
+  await p.locator('dialog[open] form button.primary, dialog[open] form button[type="submit"]').first().click();
+  await p.waitForFunction(([id, to]) => state.team.find(m => m.id === id).managerId === to, [pro.id, other.id]);
+  assert.deepEqual((await post("data", {}, 200, staff.ctx)).students, []);
+  assert.equal((await post("data", {}, 200, other.ctx)).students.length, 1);
+  await post("assignPro", {id:pro.id,managerId:staff.id});
+  assert.equal((await post("data", {}, 200, staff.ctx)).students.length, 1);
   async function checkDirectory(ctx, expected) {
     await ctx.goto(base);
     await ctx.waitForSelector(".hero");

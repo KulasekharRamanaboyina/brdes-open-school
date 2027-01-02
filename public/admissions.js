@@ -228,6 +228,7 @@ function adminSection(section) {
       actions: (isStaff
         ? (pros.length ? btn("viewStaff", "View PROs", "user-check", m.id) : "") + btn("member", "Add PRO", "user-plus", m.id)
         : count ? btn("viewPro", "View students", "graduation-cap", m.id) : "") +
+        (isStaff ? "" : btn("assignPro", "Change staff", "user-cog", m.id)) +
         btn("invite", "Send access link", "send", m.id, "tiny"),
     });
   }, {

@@ -711,6 +711,9 @@ document.onclick = async (e) => {
       hidden("role", id ? "pro" : "staff") + (id ? assignStaffField(id) : "") +
       input("name","Full name") + input("phone","Mobile number (login)","tel"),
       "teamMember","Create & invite");
+    if (act === "assignPro") return popup("Change staff",
+      hidden("id", id) + assignStaffField(state.team.find(m => m.id === +id).managerId),
+      "assignPro", "Save");
     if (act === "periodPreset") return presetPeriod(id);
     if (act === "applyPeriod" || act === "resetPeriod")
       return applyPeriod(act === "resetPeriod");

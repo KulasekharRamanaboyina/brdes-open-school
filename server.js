@@ -603,6 +603,16 @@ app.post("/api/:action", managed(async (q,r)=>{
     ops.log(session.id, "Added " + role, "#" + member + " under #" + manager);
     return r.json(await invite(one("SELECT * FROM users WHERE id=?", member)));
   }
+  if (a === "assignPro") {
+    if (!admin) return r.status(403).json({error:"Admin only"});
+    const member = one("SELECT id,managerId FROM users WHERE role='pro' AND id=?", id);
+    check(member, "Select a PRO.");
+    const manager = Number(b.managerId);
+    check(manager === session.id || one("SELECT id FROM users WHERE role='staff' AND id=?", manager), "Select a staff member.");
+    run("UPDATE users SET managerId=? WHERE id=?", manager, id);
+    ops.log(session.id, "Moved pro", "#" + id + " from #" + member.managerId + " to #" + manager);
+    return r.json({});
+  }
   const team = () => all(
     "SELECT id,name,phone,role,managerId,password IS NOT NULL ready FROM users WHERE role IN ('staff','pro') AND (? OR managerId=?) ORDER BY name",
     Number(admin), session.id,
